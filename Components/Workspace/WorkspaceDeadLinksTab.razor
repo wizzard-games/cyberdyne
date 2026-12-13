@@ -1,0 +1,58 @@
+@using Cyberdyne.Knowledge
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Knowledge Integrity</p>
+        <h1>Dead Links</h1>
+    </div>
+</div>
+
+<section class="panel">
+    <div class="panel-heading">
+        <h2>Unresolved Links</h2>
+        <span class="@(DeadLinks.Count == 0 ? "status-pill ok" : "status-pill warn")">@DeadLinks.Count unresolved</span>
+    </div>
+
+    @if (Knowledge is null)
+    {
+        <p class="empty">Knowledge index not loaded.</p>
+    }
+    else if (Knowledge.State != "indexed")
+    {
+        <p class="empty">@Knowledge.Reason</p>
+    }
+    else if (DeadLinks.Count == 0)
+    {
+        <p class="empty">All Markdown and wiki links resolve cleanly.</p>
+    }
+    else
+    {
+        <div class="dead-link-list">
+            @foreach (var item in DeadLinks)
+            {
+                <div class="dead-link-row">
+                    <div>
+                        <strong>@(item.FromDocumentTitle ?? item.FromDocumentId)</strong>
+                        <span>@item.FromDocumentPath</span>
+                    </div>
+                    <div>
+                        <code>@item.Target</code>
+                        <span>@item.Source link@(string.IsNullOrWhiteSpace(item.Label) ? "" : $" labeled \"{item.Label}\"")</span>
+                    </div>
+                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DocumentUrlFor(WorkspaceKey, item.FromDocumentId)">Open Source</a>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter]
+    public KnowledgeIndexSummary? Knowledge { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<KnowledgeDeadLink> DeadLinks { get; set; } = [];
+}

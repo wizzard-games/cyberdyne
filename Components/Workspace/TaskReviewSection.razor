@@ -1,0 +1,89 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var isDesign = TaskSignOffRules.HasDesigns(Task);
+}
+
+<div class="inspector-section">
+    <h4>Review &amp; Sign-Off</h4>
+    <div class="review-box @WorkspaceUiFormatting.ReviewBoxClass(Task.State)">
+        @if (Task.Review is not null)
+        {
+            @if (!string.IsNullOrWhiteSpace(Task.Review.Summary))
+            {
+                <div class="review-summary"><strong>Summary:</strong> @Task.Review.Summary</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Task.Review.DiffSummary))
+            {
+                <div><strong>Diff:</strong> @Task.Review.DiffSummary</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Task.Review.TestsRun))
+            {
+                <div><strong>Tests run:</strong> <code>@Task.Review.TestsRun</code></div>
+            }
+            @if (Task.Review.Artifacts.Count > 0)
+            {
+                <div>
+                    <strong>Artifacts:</strong>
+                    <div class="tool-chip-row">
+                        @foreach (var artifact in Task.Review.Artifacts)
+                        {
+                            <span class="tool-chip">@artifact</span>
+                        }
+                    </div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Task.Review.Feedback))
+            {
+                <div class="review-summary"><strong>Feedback (@WorkspaceUiFormatting.TextOrDash(Task.Review.ReviewedBy)):</strong> @Task.Review.Feedback</div>
+            }
+        }
+
+        @if (Task.State == TaskLeaseStates.AwaitingReview)
+        {
+            <form id="task-review-form" method="post" action="@WorkspaceUiFormatting.TaskReviewAction(WorkspaceKey, Task.TaskId)" data-enhance="false" data-review-form style="margin-top:6px;">
+                <AntiforgeryToken />
+                <input type="hidden" name="reviewerId" value="ui-reviewer" />
+                <input type="hidden" name="returnTab" value="@ReturnTab" />
+                <label>
+                    Note / Feedback
+                    <textarea id="task-review-feedback" name="feedback" rows="3" placeholder="@(isDesign ? "Optional note to approve; required to request changes. Image comments from the viewer appear here." : "Optional note for approval; required when requesting changes...")"></textarea>
+                </label>
+                <div class="form-actions">
+                    <button type="submit" name="decision" value="accept" class="success-button btn-sm">@(isDesign ? "Approve design" : "Approve Task")</button>
+                    <button type="submit" name="decision" value="reject" class="danger-button btn-sm">@(isDesign ? "Request changes" : "Request Changes")</button>
+                </div>
+            </form>
+        }
+        else if (Task.State == TaskLeaseStates.Approved)
+        {
+            <form method="post" action="@WorkspaceUiFormatting.TaskCompleteAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:6px;">
+                <AntiforgeryToken />
+                <input type="hidden" name="actorId" value="ui" />
+                <label>
+                    Merge Commit SHA (optional)
+                    <input type="text" name="mergeCommit" placeholder="e.g. a1b2c3d" autocomplete="off" />
+                </label>
+                <label>
+                    Completion Note (optional)
+                    <input type="text" name="note" placeholder="Merged to main" autocomplete="off" />
+                </label>
+                <div class="form-actions">
+                    <button type="submit" class="success-button btn-sm">Mark Completed</button>
+                </div>
+            </form>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+
+    [Parameter]
+    public string ReturnTab { get; set; } = "tasks";
+}

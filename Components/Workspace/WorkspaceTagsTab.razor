@@ -1,0 +1,113 @@
+@using Cyberdyne.Knowledge
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Knowledge Taxonomy</p>
+        <h1>Tags</h1>
+    </div>
+</div>
+
+<section class="stack">
+    <div class="panel">
+        <div class="panel-heading">
+            <h2>Tag Summary</h2>
+            <span class="status-pill">@(TagModel?.TagCount ?? 0) tag@(WorkspaceUiFormatting.Plural(TagModel?.TagCount ?? 0))</span>
+        </div>
+
+        @if (Knowledge is null || Knowledge.State != "indexed")
+        {
+            <p class="empty">@(Knowledge?.Reason ?? "Knowledge index not loaded.")</p>
+        }
+        else if (TagModel is null || TagModel.TagCount == 0)
+        {
+            <p class="empty">No tags yet. Add <code>tags: [your-tag]</code> to any document's front matter.</p>
+        }
+        else
+        {
+            <dl class="metrics">
+                <div><dt>Tags</dt><dd>@TagModel.TagCount</dd></div>
+                <div><dt>Tagged items</dt><dd>@TagModel.TaggedItemCount</dd></div>
+                <div><dt>Tag documents</dt><dd>@TagModel.DocumentedTagCount</dd></div>
+                <div><dt>Defaults</dt><dd>@TagModel.DefaultTagCount</dd></div>
+            </dl>
+
+            <div class="tag-sort-bar">
+                <span class="muted">Sort:</span>
+                <a class="@TagSortClass(KnowledgeTagSort.Name)" href="@WorkspaceUiFormatting.TagsUrl(WorkspaceKey, KnowledgeTagSort.Name)">Name</a>
+                <a class="@TagSortClass(KnowledgeTagSort.Count)" href="@WorkspaceUiFormatting.TagsUrl(WorkspaceKey, KnowledgeTagSort.Count)">Item count</a>
+                <a class="@TagSortClass(KnowledgeTagSort.Order)" href="@WorkspaceUiFormatting.TagsUrl(WorkspaceKey, KnowledgeTagSort.Order)">Manual order</a>
+            </div>
+        }
+    </div>
+
+    @if (TagModel is not null && TagModel.TagCount > 0)
+    {
+        <div class="panel">
+            <div class="panel-heading">
+                <h2>Tag Tree</h2>
+                <span class="status-pill">@TagModel.Roots.Count root@(WorkspaceUiFormatting.Plural(TagModel.Roots.Count))</span>
+            </div>
+            <div class="tag-tree">
+                @foreach (var node in KnowledgeTagGraph.FlattenNodes(TagModel.Roots))
+                {
+                    var tag = node.Tag;
+                    <details class="tag-node" style="@WorkspaceUiFormatting.TreeIndent(node.Depth)">
+                        <summary class="tag-summary">
+                            <span>@tag.Label</span>
+                            <span style="display:inline-flex;align-items:center;gap:6px;">
+                                <span class="status-pill">@node.TotalItemCount</span>
+                                <span class="badge @(tag.HasDocument ? "tag" : "other")">@(tag.HasDocument ? "tag doc" : "default")</span>
+                            </span>
+                        </summary>
+                        <div class="tag-detail">
+                            @if (!string.IsNullOrWhiteSpace(tag.Description))
+                            {
+                                <p class="muted">@tag.Description</p>
+                            }
+                            @if (tag.HasDocument && tag.DocumentId is not null)
+                            {
+                                <a class="ghost-button btn-sm" style="align-self:flex-start;" href="@WorkspaceUiFormatting.DocumentUrlFor(WorkspaceKey, tag.DocumentId)">Open tag document &rarr;</a>
+                            }
+                            @if (tag.Items.Count == 0)
+                            {
+                                <p class="empty">No documents carry this tag directly.</p>
+                            }
+                            else
+                            {
+                                <div class="tag-item-list">
+                                    @foreach (var item in tag.Items)
+                                    {
+                                        <a class="tag-item" href="@WorkspaceUiFormatting.DocumentUrlFor(WorkspaceKey, item.DocumentId)">
+                                            <span class="badge @WorkspaceUiFormatting.BadgeClass(item.Kind)">@item.Kind</span>
+                                            <span class="tag-item-text">
+                                                <strong>@item.Title</strong>
+                                                <span>@item.RelativePath</span>
+                                            </span>
+                                        </a>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </details>
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter]
+    public KnowledgeIndexSummary? Knowledge { get; set; }
+
+    [Parameter]
+    public KnowledgeTagModel? TagModel { get; set; }
+
+    [Parameter]
+    public KnowledgeTagSort TagSort { get; set; } = KnowledgeTagSort.Name;
+
+    private string TagSortClass(KnowledgeTagSort sort) =>
+        TagSort == sort ? "tag-sort-link active" : "tag-sort-link";
+}

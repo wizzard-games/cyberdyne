@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "cyberdyne": {
+      "serverUrl": "http://localhost:9003/workspaces/cyberdyne/mcp"
+    }
+  }
+}

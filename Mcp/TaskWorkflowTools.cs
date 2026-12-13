@@ -1,0 +1,583 @@
+using System.ComponentModel;
+using System.Text;
+using System.Text.Json;
+using Cyberdyne.Knowledge;
+using Cyberdyne.Storage;
+using Cyberdyne.Workflows;
+using ModelContextProtocol.Extensions.Apps;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Cyberdyne.Mcp;
+
+[McpServerToolType]
+public sealed class TaskWorkflowTools
+{
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Creates a durable agent task in workflow.sqlite that can be claimed with a TTL lease and bound to a git worktree/branch.")]
+    public static async Task<string> task_create(
+        string title,
+        string? description,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        int priority = 0,
+        string? requiredAgentKey = null,
+        string? taskId = null)
+    {
+        var task = await tasks.CreateTaskAsync(
+            workspaceContext.GetWorkspaceKey(),
+            title,
+            description ?? "",
+            priority,
+            requiredAgentKey,
+            taskId,
+            cancellationToken);
+        return JsonSerializer.Serialize(task, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = true)]
+    [Description("Lists workspace tasks as short summaries: state, priority, live lease status, and bound worktree/branch. Filter by state, agentKey, or expiredLeasesOnly. Use task_get for the description, review packet, attachments, and event history.")]
+    public static async Task<string> task_list(
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? state = null,
+        string? agentKey = null,
+        bool expiredLeasesOnly = false,
+        int take = 50)
+    {
+        var list = await tasks.ListTasksAsync(
+            workspaceContext.GetWorkspaceKey(),
+            state,
+            agentKey,
+            expiredLeasesOnly,
+            take,
+            cancellationToken);
+        return JsonSerializer.Serialize(list.Select(AgentTaskSummary.Create).ToArray(), CyberdyneJson.Compact);
+    }
+
+    [McpServerTool(ReadOnly = true)]
+    [McpAppUi(ResourceUri = McpAppAssets.TaskAppUri)]
+    [Description("Returns full details for a single task including lease status, bound worktree/branch, review packet, and event audit history. Renders interactively in MCP App hosts.")]
+    public static async Task<CallToolResult> task_get(
+        string taskId,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken)
+    {
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        var task = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken)
+            ?? throw new InvalidOperationException($"Task '{taskId}' was not found.");
+        return new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(task, CyberdyneJson.Indented) }],
+            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, task)
+        };
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Atomically claims an open, changes_requested, or lease-expired task with a TTL lease and binds it to an optional git worktree/branch. Enforces exclusive worktree/branch leases and required agent keys.")]
+    public static async Task<string> task_claim(
+        string taskId,
+        string actorId,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        int? ttlSeconds = null,
+        string? worktreePath = null,
+        string? branch = null,
+        string? baseSha = null,
+        string? agentKey = null)
+    {
+        var result = await tasks.ClaimTaskAsync(
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            actorId,
+            agentKey,
+            ttlSeconds,
+            worktreePath,
+            branch,
+            baseSha,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Renews an active task lease and optionally updates its bound worktree path, branch, or HEAD SHA.")]
+    public static async Task<string> task_lease_renew(
+        string taskId,
+        string leaseToken,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        int? ttlSeconds = null,
+        string? worktreePath = null,
+        string? branch = null,
+        string? headSha = null)
+    {
+        var result = await tasks.RenewLeaseAsync(
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            leaseToken,
+            ttlSeconds,
+            worktreePath,
+            branch,
+            headSha,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Releases your active task lease, by its leaseToken, while preserving its bound worktree/branch so another session can resume it. Only a human can force-release another session's lease, from the workspace UI.")]
+    public static async Task<string> task_lease_release(
+        string taskId,
+        string leaseToken,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? reason = null,
+        string? actorId = null)
+    {
+        var result = await TaskActionDispatcher.ReleaseLeaseAsync(
+            tasks,
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            leaseToken,
+            reason,
+            force: false,
+            actorId,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Submits an in-progress task for cross-session review with a summary, HEAD SHA, diff summary, test evidence, and artifact references; releases the active write lease while keeping the worktree bound.")]
+    public static async Task<string> task_submit_review(
+        string taskId,
+        string leaseToken,
+        string summary,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? headSha = null,
+        string? diffSummary = null,
+        string? testsRun = null,
+        string[]? artifacts = null,
+        string? worktreePath = null,
+        string? branch = null)
+    {
+        var result = await tasks.SubmitForReviewAsync(
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            leaseToken,
+            summary,
+            headSha,
+            diffSummary,
+            testsRun,
+            artifacts,
+            worktreePath,
+            branch,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Reviewer action: accepts ('accept') or rejects ('reject') a task awaiting review. Accepting moves the task to 'approved'; rejecting requires note/feedback and moves it to 'changes_requested' while preserving its bound worktree/branch.")]
+    public static async Task<string> task_review(
+        string taskId,
+        string reviewerId,
+        string decision,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? note = null)
+    {
+        var normalized = (decision ?? string.Empty).Trim().ToLowerInvariant();
+        var accept = normalized switch
+        {
+            "accept" or "approve" => true,
+            "reject" or "changes_requested" => false,
+            _ => throw new ArgumentException("Review decision must be 'accept' or 'reject'.")
+        };
+
+        var result = await TaskActionDispatcher.ReviewAsync(
+            tasks,
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            reviewerId,
+            accept,
+            note,
+            reviewerAgentKey: null,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Marks an approved task as completed (for example after merging its worktree branch).")]
+    public static async Task<string> task_complete(
+        string taskId,
+        string actorId,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? mergeCommit = null,
+        string? note = null)
+    {
+        var result = await TaskActionDispatcher.CompleteAsync(
+            tasks,
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            actorId,
+            mergeCommit,
+            note,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Attaches a file (a screenshot, log, design, or other evidence) to a task. Give exactly one source: sourcePath (an absolute path inside the workspace or one of its linked git worktrees, preferred for screenshots on disk) or contentBase64. Max 20 MB. Works in any task state and needs no lease. role: evidence (default; what the task did), design (a mockup for the user to sign off before the UI is built), or asset (an output of the task). Put what to judge in description.")]
+    public static Task<string> task_attachment_add(
+        string taskId,
+        TaskLeaseStore tasks,
+        WorkspaceStore workspaces,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? sourcePath = null,
+        string? contentBase64 = null,
+        string? fileName = null,
+        string? contentType = null,
+        string? description = null,
+        string? actorId = null,
+        string? role = null) =>
+        AddAttachmentCoreAsync(
+            taskId,
+            tasks,
+            workspaces,
+            workspaceContext,
+            cancellationToken,
+            sourcePath,
+            contentBase64,
+            fileName,
+            contentType,
+            description,
+            actorId,
+            role);
+
+    internal static async Task<string> AddAttachmentCoreAsync(
+        string taskId,
+        TaskLeaseStore tasks,
+        WorkspaceStore? workspaces,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? sourcePath = null,
+        string? contentBase64 = null,
+        string? fileName = null,
+        string? contentType = null,
+        string? description = null,
+        string? actorId = null,
+        string? role = null)
+    {
+        var hasPath = !string.IsNullOrWhiteSpace(sourcePath);
+        var hasContent = !string.IsNullOrWhiteSpace(contentBase64);
+        if (hasPath == hasContent)
+        {
+            throw new ArgumentException("Give exactly one of sourcePath or contentBase64.");
+        }
+
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        Stream content;
+        if (hasPath)
+        {
+            var path = sourcePath!.Trim();
+            if (!Path.IsPathFullyQualified(path))
+            {
+                throw new ArgumentException("sourcePath must be an absolute path.");
+            }
+
+            // Open the path that was checked, not the link that named it, so a swapped link cannot redirect the read.
+            var readPath = workspaces is not null
+                ? await ValidateAttachmentSourcePathAsync(workspaces, workspaceKey, path, cancellationToken)
+                : path;
+
+            if (!File.Exists(readPath))
+            {
+                throw new FileNotFoundException($"File '{path}' was not found.");
+            }
+
+            content = new FileStream(readPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 81920, useAsync: true);
+            fileName ??= Path.GetFileName(path);
+        }
+        else
+        {
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(StripDataUrlPrefix(contentBase64!));
+            }
+            catch (FormatException)
+            {
+                throw new ArgumentException("contentBase64 is not valid base64.");
+            }
+
+            content = new MemoryStream(bytes, writable: false);
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                throw new ArgumentException("fileName is required with contentBase64.");
+            }
+        }
+
+        await using (content)
+        {
+            var attachment = await tasks.AddAttachmentAsync(
+                workspaceKey,
+                taskId,
+                fileName!,
+                content,
+                contentType,
+                description,
+                actorId,
+                role,
+                cancellationToken);
+            return JsonSerializer.Serialize(attachment, CyberdyneJson.Indented);
+        }
+    }
+
+    [McpServerTool(ReadOnly = true)]
+    [McpAppUi(ResourceUri = McpAppAssets.AssetAppUri)]
+    [Description("Returns a task attachment. Images (PNG, JPEG, GIF, WebP) come back as image content you can see; text files come back as text; other files return their metadata. Renders interactively in MCP App hosts. List a task's attachments with task_get.")]
+    public static async Task<CallToolResult> task_attachment_get(
+        string taskId,
+        string attachmentId,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken)
+    {
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        var opened = await tasks.OpenAttachmentAsync(workspaceKey, taskId, attachmentId, cancellationToken)
+            ?? throw new InvalidOperationException($"Attachment '{attachmentId}' was not found on task '{taskId}'.");
+        var owningTask = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken);
+        var (attachment, stream) = opened;
+        await using (stream)
+        {
+            var metadata = new TextContentBlock { Text = JsonSerializer.Serialize(attachment, CyberdyneJson.Indented) };
+            if ((!attachment.IsImage && !TaskAttachmentContentTypes.IsText(attachment.ContentType))
+                || attachment.SizeBytes > McpAppAssets.InlinePreviewMaxBytes)
+            {
+                var detail = McpAppAssets.BuildAssetDetail(attachment, owningTask, bytes: null, McpAppAssets.InlinePreviewMaxBytes);
+                return new CallToolResult
+                {
+                    Content = [metadata],
+                    StructuredContent = McpAppAssets.BuildAssetPayload("asset", workspaceKey, detail)
+                };
+            }
+
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer, cancellationToken);
+            var bytes = buffer.ToArray();
+            ContentBlock body = attachment.IsImage
+                ? ImageContentBlock.FromBytes(bytes, attachment.ContentType)
+                : new TextContentBlock { Text = Encoding.UTF8.GetString(bytes) };
+            var assetDetail = McpAppAssets.BuildAssetDetail(attachment, owningTask, bytes, McpAppAssets.InlinePreviewMaxBytes);
+            return new CallToolResult
+            {
+                Content = [metadata, body],
+                StructuredContent = McpAppAssets.BuildAssetPayload("asset", workspaceKey, assetDetail)
+            };
+        }
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Asks a structured Input Request on a leased Task without changing its state. Fields support kind: choice, bool, text, or comments. Surfaces a 'needs input' badge on the Task and appears in the Workspace Inbox. When the client supports MRTR form elicitation, the user answers in the harness during this call (delivery 'answered'); otherwise, or when the user declines, the request stays open in the Inbox (delivery 'inbox').")]
+    public static async Task<string> task_ask(
+        string taskId,
+        string leaseToken,
+        string prompt,
+        TaskInputField[] fields,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string[]? attachmentIds = null,
+        bool humanOnly = false,
+        McpServer? server = null,
+        RequestContext<CallToolRequestParams>? context = null)
+    {
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+
+        // Round 2 of MRTR: the client retries this call with the form answer and our requestState.
+        if (TaskAskElicitation.TryDecodeState(context?.Params?.RequestState, out var stateTaskId, out var requestId))
+        {
+            if (!string.Equals(stateTaskId, taskId?.Trim(), StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"requestState names task '{stateTaskId}', but the call names task '{taskId}'.");
+            }
+
+            return await CompleteAskAsync(tasks, workspaceKey, stateTaskId, requestId, context!.Params!.InputResponses, cancellationToken);
+        }
+
+        // Round 1: store the request first, so the Inbox has it whatever the client does next.
+        var created = await tasks.CreateInputRequestAsync(
+            workspaceKey,
+            taskId,
+            leaseToken,
+            prompt,
+            fields,
+            attachmentIds,
+            humanOnly,
+            cancellationToken);
+
+        if (server is not null && TaskAskElicitation.CanAsk(server.IsMrtrSupported, server.ClientCapabilities))
+        {
+            throw TaskAskElicitation.Ask(created);
+        }
+
+        return SerializeAsk(created, "inbox", note: null);
+    }
+
+    [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
+    [Description("Submits the final answer for an open Input Request on a Task. Refuses humanOnly requests from MCP so human decisions stay in the UI.")]
+    public static async Task<string> task_answer(
+        string taskId,
+        string requestId,
+        Dictionary<string, string> values,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? actorId = null)
+    {
+        var effectiveActor = string.IsNullOrWhiteSpace(actorId)
+            ? "mcp"
+            : actorId;
+        var answered = await TaskActionDispatcher.AnswerInputRequestAsync(
+            tasks,
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            requestId,
+            values,
+            effectiveActor,
+            fromMcp: true,
+            cancellationToken);
+        return JsonSerializer.Serialize(answered, CyberdyneJson.Indented);
+    }
+
+    [McpServerTool(ReadOnly = true)]
+    [Description("Waits until no human gate holds a Task: its review is decided (approved or changes_requested, with the reviewer's note in feedback) and every open Input Request is answered (answers in answers). Returns at once when nothing waits. Call it after task_submit_review or an Inbox task_ask. A client with the MCP Tasks extension runs it in the background and waits up to 24 h. Other clients get a long poll: settled=false after timeoutSeconds (default 50), so call it again. The CLI equivalent is `cyberdyne task wait <taskId>`.")]
+    public static async Task<string> task_wait(
+        string taskId,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        int? timeoutSeconds = null,
+        McpServer? server = null)
+    {
+        var defaultSeconds = TaskWaitExecution.RunsAsTask(server?.ClientCapabilities)
+            ? TaskLeaseStore.MaxWaitSeconds
+            : TaskLeaseStore.DefaultWaitSeconds;
+        var result = await tasks.WaitForHumanAsync(
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            TimeSpan.FromSeconds(timeoutSeconds ?? defaultSeconds),
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
+    /// <summary>Checks that <paramref name="path"/> really lies in the workspace or a registered worktree, and returns its resolved path.</summary>
+    private static async Task<string> ValidateAttachmentSourcePathAsync(
+        WorkspaceStore workspaces,
+        string workspaceKey,
+        string path,
+        CancellationToken cancellationToken)
+    {
+        var workspace = await workspaces.GetWorkspaceAsync(workspaceKey, cancellationToken)
+            ?? throw new InvalidOperationException($"Workspace '{workspaceKey}' was not found.");
+
+        if (string.IsNullOrWhiteSpace(workspace.RootPath))
+        {
+            throw new ArgumentException("sourcePath cannot be used because the workspace has no configured root path.");
+        }
+
+        // Compare real paths: a symlink or junction inside the workspace must not reach a file outside it.
+        var realPath = FinalPath.Resolve(path);
+        var realRoot = FinalPath.Resolve(workspace.RootPath);
+        if (WorkspaceKnowledgeRoots.IsWithinRoot(realRoot, realPath))
+        {
+            return realPath;
+        }
+
+        var worktree = GitWorktreeResolver.Resolve(realPath);
+        if (worktree is not null)
+        {
+            var normalizedRoot = realRoot
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedMain = Path.GetFullPath(worktree.MainRepoRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            // A `.git` file is only a claim: anyone can write one that points into this repo. Trust it
+            // only when the main repo registered that worktree too (git's `worktrees/<name>/gitdir`).
+            if (string.Equals(normalizedRoot, normalizedMain, StringComparison.OrdinalIgnoreCase)
+                && GitWorktreeResolver.IsRegisteredWorktree(worktree.WorktreePath, normalizedMain)
+                && WorkspaceKnowledgeRoots.IsWithinRoot(worktree.WorktreePath, realPath))
+            {
+                return realPath;
+            }
+        }
+
+        throw new ArgumentException($"sourcePath '{path}' must be inside workspace '{workspaceKey}' or one of its linked git worktrees.");
+    }
+
+    private static async Task<string> CompleteAskAsync(
+        TaskLeaseStore tasks,
+        string workspaceKey,
+        string taskId,
+        string requestId,
+        IDictionary<string, InputResponse>? inputResponses,
+        CancellationToken cancellationToken)
+    {
+        var values = TaskAskElicitation.ReadAcceptedValues(inputResponses);
+        string note;
+        if (values is null)
+        {
+            note = "The form was declined or closed, or nobody was there to answer. The request stays open in the Inbox.";
+        }
+        else
+        {
+            try
+            {
+                var answered = await TaskActionDispatcher.AnswerInputRequestAsync(
+                    tasks,
+                    workspaceKey,
+                    taskId,
+                    requestId,
+                    values,
+                    TaskAskElicitation.AnsweredBy,
+                    fromMcp: false,
+                    cancellationToken);
+                return SerializeAsk(answered, "answered", note: null);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                note = $"The form answer was not recorded: {ex.Message}";
+            }
+        }
+
+        var task = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken)
+            ?? throw new InvalidOperationException($"Task '{taskId}' was not found.");
+        var request = task.Requests.FirstOrDefault(r => string.Equals(r.RequestId, requestId, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException($"Input request '{requestId}' was not found on task '{taskId}'.");
+        return SerializeAsk(request, request.IsOpen ? "inbox" : request.State, note);
+    }
+
+    private static string SerializeAsk(TaskInputRequest request, string delivery, string? note) =>
+        JsonSerializer.Serialize(
+            new { requestId = request.RequestId, delivery, note, request },
+            CyberdyneJson.Indented);
+
+    private static string StripDataUrlPrefix(string value)
+    {
+        var trimmed = value.Trim();
+        var comma = trimmed.IndexOf(',');
+        return trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0
+            ? trimmed[(comma + 1)..]
+            : trimmed;
+    }
+}

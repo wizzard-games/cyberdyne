@@ -1,0 +1,74 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var images = TaskSignOffRules.ViewerImages(Task);
+}
+
+@if (images.Count > 0)
+{
+    var canDecide = Task.State == TaskLeaseStates.AwaitingReview;
+    var isDesign = TaskSignOffRules.HasDesigns(Task);
+
+    <dialog class="attachment-viewer" data-attachment-viewer aria-label="Attachment viewer">
+        <div class="viewer-top">
+            <div class="viewer-crumbs">
+                <span class="state-pill state-@Task.State">@TaskSignOffRules.FormatState(Task.State)</span>
+                <strong>@Task.Title</strong>
+                <code>@Task.TaskId</code>
+                <span class="viewer-muted" data-viewer-counter></span>
+            </div>
+            <div class="viewer-top-actions">
+                <span class="viewer-muted">&larr; &rarr; to move &middot; Esc to close</span>
+                <a class="secondary-button btn-sm" data-viewer-original href="#" target="_blank" rel="noopener">Open original</a>
+                <button type="button" class="ghost-button btn-sm viewer-close" data-viewer-close aria-label="Close viewer">&times;</button>
+            </div>
+        </div>
+        <div class="viewer-stage">
+            <button type="button" class="viewer-nav prev" data-viewer-step="-1" aria-label="Previous image">&#8249;</button>
+            <img data-viewer-image alt="" />
+            <button type="button" class="viewer-nav next" data-viewer-step="1" aria-label="Next image">&#8250;</button>
+        </div>
+        <aside class="viewer-side">
+            <div class="viewer-file"><span class="role-chip" data-viewer-role></span><code data-viewer-file></code></div>
+            <div class="judge-box"><b>What to judge</b><span data-viewer-judge></span></div>
+            @if (canDecide)
+            {
+                <label>
+                    Comment on this image
+                    <textarea rows="3" data-viewer-comment placeholder="e.g. Put the decision buttons at the top, not the bottom."></textarea>
+                </label>
+                <div><button type="button" class="secondary-button btn-sm" data-viewer-add-comment>Add comment</button></div>
+                <div class="comment-list" data-viewer-comments></div>
+                <div class="viewer-spacer"></div>
+                <div class="viewer-decide">
+                    <div class="muted" data-viewer-comment-count></div>
+                    <div class="form-actions">
+                        <button type="submit" form="task-review-form" name="decision" value="accept" class="success-button btn-sm">@(isDesign ? "Approve design" : "Approve Task")</button>
+                        <button type="submit" form="task-review-form" name="decision" value="reject" class="danger-button btn-sm">@(isDesign ? "Request changes" : "Request Changes")</button>
+                    </div>
+                </div>
+            }
+        </aside>
+        <div class="viewer-strip">
+            @for (var i = 0; i < images.Count; i++)
+            {
+                var image = images[i];
+                var url = WorkspaceUiFormatting.TaskAttachmentUrl(WorkspaceKey, image);
+                <button type="button" class="viewer-thumb" data-viewer-goto="@i"
+                        data-src="@url" data-file="@image.FileName" data-role="@image.Role" data-judge="@image.Description">
+                    <img src="@url" alt="" loading="lazy" />
+                    <span class="viewer-thumb-name"><span class="viewer-dot"></span>@image.FileName</span>
+                </button>
+            }
+        </div>
+    </dialog>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+}

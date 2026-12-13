@@ -1,0 +1,280 @@
+@using Cyberdyne.Components.Workspace
+@using Cyberdyne.Knowledge
+@using Cyberdyne.Mcp
+@using Cyberdyne.Storage
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+@using Microsoft.AspNetCore.WebUtilities
+@inject NavigationManager Navigation
+@inject WorkspaceStore Store
+@inject WorkspaceRollupService Rollups
+@inject KnowledgeIndexService KnowledgeIndex
+@inject KnowledgeSuggestionStore KnowledgeSuggestions
+@inject WorkspaceSkillsService SkillsService
+@inject TaskLeaseStore TaskLeases
+
+<PageTitle>@(_workspace?.Name ?? "Workspace") — Cyberdyne</PageTitle>
+
+@if (_workspace is null)
+{
+    <section class="panel">
+        <p class="eyebrow">Not Found</p>
+        <h1>Workspace not found</h1>
+        <p class="muted">No workspace exists with key <code>@WorkspaceKey</code>.</p>
+        <div class="form-actions">
+            <a class="button" href="/workspaces">Back to Workspaces</a>
+        </div>
+    </section>
+}
+else
+{
+    <div class="workspace-main">
+            @if (IsTasksSection)
+            {
+                <div class="filter-pills" role="navigation" aria-label="Tasks views" style="margin-bottom:16px;">
+                    <a class="filter-pill @(ActiveTab == "tasks" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "tasks")">
+                        Board <span class="pill-count">@_counts.TotalTasks</span>
+                    </a>
+                    <a class="filter-pill" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "inbox")">Inbox</a>
+                    <a class="filter-pill @(ActiveTab == "worktrees" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "worktrees")">
+                        Worktrees <span class="pill-count">@_counts.WorktreeCount</span>
+                    </a>
+                    <a class="filter-pill @(ActiveTab == "assets" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "assets")">
+                        Assets <span class="pill-count">@_assetTotalCount</span>
+                    </a>
+                </div>
+            }
+            else if (IsKnowledgeSection)
+            {
+                <div class="filter-pills" role="navigation" aria-label="Knowledge views" style="margin-bottom:16px;">
+                    <a class="filter-pill @(ActiveTab is "documents" or "knowledge" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "documents")">
+                        Documents <span class="pill-count">@(_knowledge?.DocumentCount ?? 0)</span>
+                    </a>
+                    <a class="filter-pill @(ActiveTab == "suggestions" ? "active" : "")" href="@WorkspaceUiFormatting.SuggestionsFilterUrl(WorkspaceKey, KnowledgeSuggestionStatuses.Pending)">
+                        Suggestions <span class="pill-count">@_pendingSuggestionCount</span>
+                    </a>
+                    <a class="filter-pill @(ActiveTab == "tags" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "tags")">
+                        Tags
+                    </a>
+                    <a class="filter-pill @(ActiveTab == "dead-links" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "dead-links")">
+                        Dead Links <span class="pill-count">@_deadLinks.Count</span>
+                    </a>
+                </div>
+            }
+
+            @switch (ActiveTab)
+            {
+                case "overview":
+                    <WorkspaceOverviewTab Workspace="@_workspace" Counts="@_counts" Tasks="@_tasks" Knowledge="@_knowledge" Diagnostics="@_diagnostics" Skills="@_skills" DeadLinkCount="@_deadLinks.Count" />
+                    break;
+                case "tasks":
+                    <WorkspaceTasksTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" FilteredTasks="@FilteredTasks" SelectedTask="@_selectedTask" SelectedTaskId="@SelectedTaskId" SelectedTaskState="@SelectedTaskState" ShowCreateTask="@ShowCreateTask" />
+                    break;
+                case "worktrees":
+                    <WorkspaceWorktreesTab WorkspaceKey="@WorkspaceKey" Worktrees="@_worktrees" FilteredWorktrees="@FilteredWorktrees" SelectedFilter="@SelectedWorktreeFilter" SelectedWorktree="@_selectedWorktree" />
+                    break;
+                case "assets":
+                    <WorkspaceAssetsTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" SelectedFilter="@SelectedAssetFilter" />
+                    break;
+                case "suggestions":
+                    <WorkspaceSuggestionsTab WorkspaceKey="@WorkspaceKey" Suggestions="@_suggestions" SelectedStatus="@SelectedSuggestionStatus" SelectedPreview="@_selectedSuggestionPreview" ErrorMessage="@SuggestionErrorMessage" />
+                    break;
+                case "tags":
+                    <WorkspaceTagsTab WorkspaceKey="@WorkspaceKey" Knowledge="@_knowledge" TagModel="@_tagModel" TagSort="@TagSort" />
+                    break;
+                case "dead-links":
+                    <WorkspaceDeadLinksTab WorkspaceKey="@WorkspaceKey" Knowledge="@_knowledge" DeadLinks="@_deadLinks" />
+                    break;
+                case "setup":
+                case "mcp":
+                case "skills":
+                case "settings":
+                    <WorkspaceMcpSetupTab WorkspaceKey="@WorkspaceKey" Skills="@_skills" />
+                    break;
+            }
+    </div>
+}
+
+@code {
+    [Parameter] public string WorkspaceKey { get; set; } = "";
+
+    private string? _loadedWorkspaceKey;
+    private WorkspaceRecord? _workspace;
+    private KnowledgeIndexSummary? _knowledge;
+    private IReadOnlyList<KnowledgeDeadLink> _deadLinks = [];
+    private IReadOnlyList<KnowledgeDiagnostic> _diagnostics = [];
+    private IReadOnlyList<WorkspaceSkillSummary> _skills = [];
+    private IReadOnlyList<AgentTask> _tasks = [];
+    private IReadOnlyList<WorktreeTaskSummary> _worktrees = [];
+    private WorkspaceTaskCounts _counts = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private IReadOnlyList<KnowledgeSuggestion> _suggestions = [];
+    private int _pendingSuggestionCount;
+    private int _assetTotalCount;
+
+    private AgentTask? _selectedTask;
+    private WorktreeTaskSummary? _selectedWorktree;
+    private KnowledgeTagModel? _tagModel;
+    private KnowledgeSuggestionPreview? _selectedSuggestionPreview;
+
+    private string ActiveTab = "overview";
+    private string SearchQuery = "";
+    private string SelectedKind = "";
+    private string? SelectedSuggestionId;
+    private string SelectedSuggestionStatus = KnowledgeSuggestionStatuses.Pending;
+    private string? SuggestionErrorMessage;
+    private string? SelectedTaskId;
+    private string SelectedTaskState = "";
+    private string? SelectedWorktreeTaskId;
+    private string SelectedWorktreeFilter = "";
+    private string SelectedAssetFilter = "";
+    private bool ShowCreateTask;
+    private KnowledgeTagSort TagSort = KnowledgeTagSort.Name;
+
+    private bool IsTasksSection => ActiveTab is "tasks" or "inbox" or "worktrees" or "assets";
+    private bool IsKnowledgeSection => ActiveTab is "documents" or "knowledge" or "suggestions" or "tags" or "dead-links";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var workspaceChanged = !string.Equals(_loadedWorkspaceKey, WorkspaceKey, StringComparison.Ordinal);
+        var forceRefresh = string.Equals(GetQueryParam("refresh", ""), "1", StringComparison.Ordinal);
+
+        _workspace = await Store.GetWorkspaceAsync(WorkspaceKey);
+        if (_workspace is null)
+        {
+            ResetState();
+            return;
+        }
+
+        if (workspaceChanged || forceRefresh || _knowledge is null)
+        {
+            _knowledge = await KnowledgeIndex.RebuildWorkspaceAsync(_workspace);
+            _deadLinks = _knowledge.State == "indexed"
+                ? await KnowledgeIndex.GetDeadLinksAsync(_workspace)
+                : [];
+            _diagnostics = _knowledge.DiagnosticPreview;
+            try
+            {
+                _skills = await SkillsService.ListSkillSummariesAsync(_workspace);
+            }
+            catch (Exception)
+            {
+                _skills = [];
+            }
+
+            _loadedWorkspaceKey = WorkspaceKey;
+            _tagModel = null;
+        }
+
+        var rollup = await Rollups.GetWorkspaceRollupAsync(_workspace);
+        _tasks = rollup.Tasks;
+        _worktrees = rollup.Worktrees;
+        _counts = rollup.Counts;
+        _assetTotalCount = AssetsGallery.Count(_tasks, "");
+        _suggestions = await KnowledgeSuggestions.ListAsync(WorkspaceKey);
+        _pendingSuggestionCount = _suggestions.Count(s => s.Status == KnowledgeSuggestionStatuses.Pending);
+
+        ParseQueryParameters();
+        await HydrateActiveTabAsync();
+    }
+
+    private void ParseQueryParameters()
+    {
+        var tab = GetQueryParam("tab", "overview");
+        ActiveTab = tab is "inbox" or "overview" or "tasks" or "worktrees" or "assets" or "documents" or "knowledge" or "suggestions" or "tags" or "dead-links" or "setup" or "skills" or "settings" or "mcp"
+            ? tab
+            : "overview";
+        SearchQuery = GetQueryParam("search", "");
+        SelectedKind = GetQueryParam("kind", "");
+        SelectedSuggestionId = GetQueryParam("suggestionId", null);
+        var uriQuery = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
+        SelectedSuggestionStatus = uriQuery.TryGetValue("suggestionStatus", out var statusVal)
+            ? statusVal.ToString()
+            : KnowledgeSuggestionStatuses.Pending;
+        SuggestionErrorMessage = GetQueryParam("error", null);
+        SelectedTaskId = GetQueryParam("taskId", null);
+        SelectedTaskState = GetQueryParam("state", "");
+        SelectedWorktreeTaskId = GetQueryParam("wt", null);
+        var wtState = GetQueryParam("wtState", "");
+        SelectedWorktreeFilter = wtState is "active" or "expired" or "unleased" ? wtState : "";
+        var roleFilter = GetQueryParam("role", "");
+        SelectedAssetFilter = AssetsGallery.Filters.Any(f => f.Filter == roleFilter) ? roleFilter : "";
+        ShowCreateTask = string.Equals(GetQueryParam("newTask", ""), "1", StringComparison.Ordinal);
+        TagSort = KnowledgeTagGraph.ParseSort(GetQueryParam("tagSort", null));
+    }
+
+    private async Task HydrateActiveTabAsync()
+    {
+        var effectiveTaskId = !string.IsNullOrWhiteSpace(SelectedTaskId)
+            ? SelectedTaskId
+            : ActiveTab == "tasks" ? FilteredTasks.FirstOrDefault()?.TaskId : null;
+        _selectedTask = !string.IsNullOrWhiteSpace(effectiveTaskId)
+            ? await TaskLeases.GetTaskAsync(WorkspaceKey, effectiveTaskId)
+            : null;
+
+        _selectedWorktree = ActiveTab == "worktrees"
+            ? (!string.IsNullOrWhiteSpace(SelectedWorktreeTaskId)
+                ? FilteredWorktrees.FirstOrDefault(w => string.Equals(w.TaskId, SelectedWorktreeTaskId, StringComparison.OrdinalIgnoreCase))
+                    ?? FilteredWorktrees.FirstOrDefault()
+                : FilteredWorktrees.FirstOrDefault())
+            : null;
+
+        _tagModel = ActiveTab == "tags" && _knowledge?.State == "indexed" && _workspace is not null
+            ? await KnowledgeIndex.GetTagModelAsync(_workspace, TagSort)
+            : null;
+
+        if (ActiveTab == "suggestions" && _workspace is not null)
+        {
+            var filteredSuggestions = string.IsNullOrWhiteSpace(SelectedSuggestionStatus)
+                ? _suggestions
+                : _suggestions.Where(s => string.Equals(s.Status, SelectedSuggestionStatus, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var effectiveSuggestionId = !string.IsNullOrWhiteSpace(SelectedSuggestionId)
+                ? SelectedSuggestionId
+                : filteredSuggestions.FirstOrDefault()?.SuggestionId;
+            _selectedSuggestionPreview = !string.IsNullOrWhiteSpace(effectiveSuggestionId)
+                ? await KnowledgeSuggestions.PreviewAsync(_workspace, effectiveSuggestionId)
+                : null;
+        }
+        else
+        {
+            _selectedSuggestionPreview = null;
+        }
+    }
+
+    private void ResetState()
+    {
+        _loadedWorkspaceKey = null;
+        _knowledge = null;
+        _deadLinks = [];
+        _diagnostics = [];
+        _skills = [];
+        _tasks = [];
+        _worktrees = [];
+        _counts = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        _suggestions = [];
+        _pendingSuggestionCount = 0;
+        _assetTotalCount = 0;
+        _selectedTask = null;
+        _selectedWorktree = null;
+        _selectedSuggestionPreview = null;
+        _tagModel = null;
+    }
+
+    private IReadOnlyList<AgentTask> FilteredTasks =>
+        string.IsNullOrWhiteSpace(SelectedTaskState)
+            ? _tasks
+            : _tasks.Where(t => string.Equals(t.State, SelectedTaskState, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+    private IReadOnlyList<WorktreeTaskSummary> FilteredWorktrees => SelectedWorktreeFilter switch
+    {
+        "active" => _worktrees.Where(w => !string.IsNullOrWhiteSpace(w.LeaseHolder) && !w.LeaseExpired).ToArray(),
+        "expired" => _worktrees.Where(w => w.LeaseExpired).ToArray(),
+        "unleased" => _worktrees.Where(w => string.IsNullOrWhiteSpace(w.LeaseHolder)).ToArray(),
+        _ => _worktrees
+    };
+
+    private string GetQueryParam(string key, string? defaultValue)
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        return QueryHelpers.ParseQuery(uri.Query).TryGetValue(key, out var val) ? val.ToString() : defaultValue ?? "";
+    }
+}

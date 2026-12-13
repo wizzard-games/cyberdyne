@@ -1,0 +1,94 @@
+@using System.Text.Json
+@using Cyberdyne.Hosting
+@using Cyberdyne.Mcp
+@inject CyberdyneEndpointOptions EndpointOptions
+@inject NavigationManager Navigation
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Harness Integration</p>
+        <h1>MCP Setup &amp; Skills</h1>
+        <p>Connect Claude Code, Codex, Antigravity, or any MCP client over Streamable HTTP. Indexed skills are served via the standard MCP Skills extension (<code>io.modelcontextprotocol/skills</code>).</p>
+    </div>
+</div>
+
+<section class="stack">
+    <div class="panel">
+        <div class="panel-heading">
+            <h2>Streamable HTTP Endpoint</h2>
+            <button type="button" class="secondary-button btn-sm" data-copy-target="mcp-endpoint">Copy</button>
+        </div>
+        <code id="mcp-endpoint" class="block">@Endpoint</code>
+    </div>
+
+    <div class="panel">
+        <div class="panel-heading">
+            <h2>Workspace Dashboard URL</h2>
+            <button type="button" class="secondary-button btn-sm" data-copy-target="workspace-ui-url">Copy</button>
+        </div>
+        <code id="workspace-ui-url" class="block">@WorkspaceUiUrl</code>
+    </div>
+
+    <div class="panel">
+        <div class="panel-heading">
+            <h2>.mcp.json (Streamable HTTP)</h2>
+            <button type="button" class="secondary-button btn-sm" data-copy-target="mcp-config">Copy</button>
+        </div>
+        <pre id="mcp-config">@McpJson</pre>
+    </div>
+
+    <div class="panel">
+        <div class="panel-heading">
+            <h2>MCP Skills</h2>
+            <span class="status-pill">@Skills.Count indexed</span>
+        </div>
+        @if (Skills.Count == 0)
+        {
+            <p class="empty">No skills are indexed. Mount a skills library at <code>/skills</code> or add a <code>SKILL.md</code> under <code>.claude/skills</code>.</p>
+        }
+        else
+        {
+            <div class="list">
+                @foreach (var skill in Skills)
+                {
+                    <div class="row">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <span class="badge skill">skill</span>
+                            <strong>@skill.Name</strong>
+                            <code>@skill.SkillUri</code>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(skill.Description))
+                        {
+                            <span class="muted">@skill.Description</span>
+                        }
+                        <code>@skill.Path</code>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<WorkspaceSkillSummary> Skills { get; set; } = [];
+
+    private string Endpoint => EndpointOptions.GetWorkspaceMcpEndpoint(WorkspaceKey, Navigation.BaseUri);
+
+    private string WorkspaceUiUrl => EndpointOptions.GetWorkspaceUiUrl(WorkspaceKey, fallbackBaseUri: Navigation.BaseUri);
+
+    private string McpJson => JsonSerializer.Serialize(new
+    {
+        mcpServers = new Dictionary<string, object>
+        {
+            ["cyberdyne"] = new
+            {
+                type = "http",
+                url = Endpoint
+            }
+        }
+    }, new JsonSerializerOptions { WriteIndented = true });
+}

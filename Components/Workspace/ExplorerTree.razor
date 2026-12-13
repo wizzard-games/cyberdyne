@@ -1,0 +1,94 @@
+@using Cyberdyne.Workspaces
+@using Cyberdyne.Knowledge
+@using Cyberdyne.Components.Pages
+
+@{
+    var docs = DocumentExplorerTree.FilterDocuments(Session.Documents,Session.Kind,Session.Search);
+    var rows = DocumentExplorerTree.BuildRows(docs);
+    var single = Session.Index?.Roots.Count == 1;
+    var hidden = int.MaxValue;
+}
+<div class="studio explorer-pane">
+    <aside class="files">
+        <div class="bar">
+            <h3>Files <small>@docs.Count</small></h3>
+            <div class="tools">
+                @if (Session.Index?.Roots.Any(r=>r.Access=="readwrite")==true)
+                {
+                    <button class="tool" title="New Markdown file" aria-label="New Markdown file" @onclick="Create"><Glyph Name="sheet" /></button>
+                }
+                <button class="tool" title="Toggle folders" @onclick="()=>ToggleAll(rows)"><Glyph Name="fold" /></button>
+            </div>
+        </div>
+        @if (Session.Kind.Length>0)
+        {
+            <button class="kind-filter" @onclick='()=>Session.Kind=""'>@Session.Kind ×</button>
+        }
+        <div class="tree">
+            @foreach (var row in rows)
+            {
+                if (single && row.Depth==0 || row.Depth>hidden) continue;
+                hidden=int.MaxValue;
+                var depth=row.Depth-(single?1:0);
+                @if (row.IsFolder)
+                {
+                    var expanded=Session.Expanded.Contains(row.Path)||Session.Search.Length>0;
+                    var landing=ExplorerSession.Landing(Session.Documents,row.Path);
+                    if (!expanded) hidden=row.Depth;
+                    var action=(expanded?"Collapse ":"Expand ")+row.Name;
+                    <div class="folder-row @(landing?.Id==Session.Active?.Id?"current":"")" style="padding-left:@(depth*13)px">
+                        <button class="disclosure" title="@action" aria-label="@action" aria-expanded="@expanded" @onclick="()=>Toggle(row.Path,expanded)"><Glyph Name="@(expanded?"down":"right")" Size="14" /></button>
+                        <button data-file class="folder" title="@landing?.RelativePath" @onclick="()=>Select(landing!.Id)">
+                            <Glyph Name="@(expanded?"opened":"folder")" Size="16" />
+                            <span class="trunc">@row.Name</span>
+                            @if (Session.Index?.Roots.Any(r=>r.Key==row.Path && r.Access!="readwrite")==true) { <Glyph Name="lock" Size="12" /> }
+                            <span class="total">@row.DocumentCount</span>
+                        </button>
+                    </div>
+                }
+                else if (row.Document is {} doc)
+                {
+                    <button data-file style="--level:@depth" title="@doc.RelativePath" class="@(doc.Id==Session.Active?.Id?"active":"")" @onclick="()=>Open.InvokeAsync(doc.Id)">
+                        <span class="mdIcon">M<Glyph Name="down" Size="10" /></span><span class="trunc">@System.IO.Path.GetFileName(doc.RelativePath)</span>
+                        @if (Session.Files.GetValueOrDefault(doc.Id)?.Dirty==true) { <span class="dirty"></span> }
+                        <time title="@doc.ModifiedUtc.ToLocalTime()">@Home.Age(doc.ModifiedUtc)</time>
+                    </button>
+                }
+            }
+            @if (docs.Count==0) { <p class="muted">No matching files</p> }
+        </div>
+        <div class="recent">
+            <button class="recent-title" aria-expanded="@Session.Recent" @onclick="()=>Session.Recent=!Session.Recent"><Glyph Name="@(Session.Recent?"down":"right")" Size="14" /> Recent edits</button>
+            @if(Session.Recent)
+            {
+                <div class="recent-items">
+                    @foreach(var doc in Session.Documents.OrderByDescending(d=>d.ModifiedUtc).Take(12))
+                    {
+                        <button title="@doc.RelativePath" @onclick="()=>Select(doc.Id)"><span class="trunc">@doc.RelativePath</span><time>@Home.Age(doc.ModifiedUtc)</time></button>
+                    }
+                </div>
+            }
+        </div>
+    </aside>
+    <div class="grip" title="Drag to resize"></div>
+</div>
+@code {
+    [Parameter, EditorRequired] public ExplorerSession Session {get;set;} = default!;
+    [Parameter] public EventCallback<string> Open {get;set;}
+    [Parameter] public EventCallback Create {get;set;}
+    private Task Select(string id)
+    {
+        Session.Kind=Session.Search="";
+        return Open.InvokeAsync(id);
+    }
+    private void Toggle(string path,bool expanded)
+    {
+        if(expanded) Session.Expanded.Remove(path);
+        else Session.Expanded.Add(path);
+    }
+    private void ToggleAll(IReadOnlyList<DocumentTreeRow> rows)
+    {
+        if (Session.Expanded.Count>0) Session.Expanded.Clear();
+        else Session.Expanded.UnionWith(rows.Where(r=>r.IsFolder).Select(r=>r.Path));
+    }
+}

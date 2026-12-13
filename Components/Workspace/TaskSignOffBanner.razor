@@ -1,0 +1,70 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var designs = TaskSignOffRules.AttachmentsInRole(Task, TaskAttachmentRoles.Design).Count;
+    var review = TaskSignOffRules.LastReviewEvent(Task);
+    var submitted = Task.Events.Where(e => e.Action == "review_submit").MaxBy(e => e.EventId);
+}
+
+@if (Task.State == TaskLeaseStates.AwaitingReview)
+{
+    <div class="signoff-banner">
+        <div>
+            <strong>Waiting for your sign-off</strong>
+            <div class="sub">
+                @designs design@(WorkspaceUiFormatting.Plural(designs))
+                @if (submitted is not null)
+                {
+                    <span> &middot; submitted @WorkspaceUiFormatting.ShortDate(submitted.CreatedAt)</span>
+                    @if (!string.IsNullOrWhiteSpace(submitted.ActorId))
+                    {
+                        <span> by <code>@WorkspaceUiFormatting.ShortActor(submitted.ActorId)</code></span>
+                    }
+                }
+            </div>
+        </div>
+        @if (TaskSignOffRules.ViewerImages(Task).Count > 0)
+        {
+            <button type="button" class="btn-sm" data-viewer-open="0">Open viewer</button>
+        }
+    </div>
+}
+else if (Task.State is TaskLeaseStates.Approved or TaskLeaseStates.Completed)
+{
+    <div class="signoff-banner approved">
+        <div>
+            <strong>Design signed off</strong>
+            @if (review is not null)
+            {
+                <div class="sub">@WorkspaceUiFormatting.ShortDate(review.CreatedAt) by <code>@WorkspaceUiFormatting.TextOrDash(review.ActorId)</code></div>
+            }
+        </div>
+    </div>
+}
+else if (Task.State == TaskLeaseStates.ChangesRequested)
+{
+    <div class="signoff-banner rejected">
+        <div>
+            <strong>Changes requested</strong>
+            @if (!string.IsNullOrWhiteSpace(Task.Review?.Feedback))
+            {
+                <div class="sub signoff-feedback">@Task.Review.Feedback</div>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div class="signoff-banner draft">
+        <div>
+            <strong>Design in progress</strong>
+            <div class="sub">@designs design@(WorkspaceUiFormatting.Plural(designs)) so far. Sign-off opens when the Task is submitted for review.</div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+}

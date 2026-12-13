@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate icon" href="/favicon.ico" />
+    <ResourcePreloader />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["Cyberdyne.Tool.styles.css"]" />
+    <link rel="stylesheet" href="@Assets["workspace.css"]" />
+    <ImportMap />
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+
+<body>
+    <Routes @rendermode="InteractiveServer" />
+    <script>
+        document.addEventListener("click", async event => {
+            const button = event.target.closest("[data-copy-target]");
+            if (!button) {
+                return;
+            }
+
+            const target = document.getElementById(button.dataset.copyTarget);
+            if (!target) {
+                return;
+            }
+
+            await navigator.clipboard.writeText(target.textContent.trim());
+            const original = button.textContent;
+            button.textContent = "Copied";
+            window.setTimeout(() => button.textContent = original, 1200);
+        });
+
+        // Paste a screenshot into a task's attachment form: the pasted files go into its file input.
+        document.addEventListener("paste", event => {
+            const form = event.target.closest?.("form[data-attachment-paste]");
+            const files = [...(event.clipboardData?.files ?? [])];
+            if (!form || files.length === 0) {
+                return;
+            }
+
+            event.preventDefault();
+            const input = form.querySelector("input[type=file]");
+            const transfer = new DataTransfer();
+            for (const file of [...input.files, ...files]) {
+                const named = file.name && file.name !== "image.png"
+                    ? file
+                    : new File([file], `screenshot-${new Date().toISOString().replace(/[:.]/g, "-")}.png`, { type: file.type });
+                transfer.items.add(named);
+            }
+            input.files = transfer.files;
+        });
+    </script>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["workspace.js"]"></script>
+    <script src="@Assets["attachment-viewer.js"]"></script>
+</body>
+
+</html>

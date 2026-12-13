@@ -1,0 +1,186 @@
+@using Cyberdyne.Knowledge
+@using Cyberdyne.Mcp
+@using Cyberdyne.Storage
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Workspace Overview</p>
+        <h1>@Workspace.Name</h1>
+        @if (!string.IsNullOrWhiteSpace(Workspace.RootPath))
+        {
+            <p><code>@Workspace.RootPath</code></p>
+        }
+    </div>
+    <div class="hero-actions">
+        <a class="button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "tasks")}&newTask=1")">+ New Task</a>
+        <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "setup")">MCP Setup</a>
+        <a class="ghost-button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "overview")}&refresh=1")">Reindex</a>
+    </div>
+</div>
+
+<div class="stack">
+    <div class="metrics">
+        <a class="metric-card" href="@WorkspaceUiFormatting.TaskFilterUrl(Workspace.Key, TaskLeaseStates.Open)">
+            <div class="metric-label">Open Tasks</div>
+            <div class="metric-value">@Counts.OpenCount</div>
+        </a>
+        <a class="metric-card" href="@WorkspaceUiFormatting.TaskFilterUrl(Workspace.Key, TaskLeaseStates.InProgress)">
+            <div class="metric-label">In Progress</div>
+            <div class="metric-value">@Counts.InProgressCount</div>
+        </a>
+        <a class="metric-card" href="@WorkspaceUiFormatting.TaskFilterUrl(Workspace.Key, TaskLeaseStates.AwaitingReview)">
+            <div class="metric-label">Awaiting Review</div>
+            <div class="metric-value @(Counts.AwaitingReviewCount > 0 ? "warn" : "")">@Counts.AwaitingReviewCount</div>
+        </a>
+        <a class="metric-card" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "worktrees")">
+            <div class="metric-label">Bound Worktrees</div>
+            <div class="metric-value">@Counts.WorktreeCount</div>
+        </a>
+        <a class="metric-card" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "documents")">
+            <div class="metric-label">Knowledge Docs</div>
+            <div class="metric-value">@(Knowledge?.DocumentCount ?? 0)</div>
+        </a>
+        <a class="metric-card" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "dead-links")">
+            <div class="metric-label">Dead Links</div>
+            <div class="metric-value @(DeadLinkCount > 0 ? "warn" : "ok")">@DeadLinkCount</div>
+        </a>
+    </div>
+
+    <div class="grid-2">
+        <section class="panel">
+            <div class="panel-heading">
+                <h2>Active Tasks &amp; Reviews</h2>
+                <a class="ghost-button btn-sm" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "tasks")">Open Tasks &rarr;</a>
+            </div>
+            @if (Tasks.Count == 0)
+            {
+                <p class="empty">No agent tasks yet. Create a task to coordinate worktrees, TTL leases, and cross-session reviews.</p>
+                <div class="form-actions">
+                    <a class="secondary-button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "tasks")}&newTask=1")">Create first task</a>
+                </div>
+            }
+            else
+            {
+                <div class="task-list">
+                    @foreach (var task in Tasks.Take(6))
+                    {
+                        <a class="task-list-row" href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, task.TaskId)">
+                            <span class="state-pill state-@task.State">@TaskSignOffRules.FormatState(task.State)</span>
+                            <div class="task-list-main">
+                                <div class="task-list-title">@task.Title</div>
+                                <div class="task-list-sub">
+                                    <code>@task.TaskId</code>
+                                    <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(task.Priority)">P@(task.Priority)</span>
+                                    @if (!string.IsNullOrWhiteSpace(task.Worktree?.Branch))
+                                    {
+                                        <span class="branch-chip">@task.Worktree.Branch</span>
+                                    }
+                                    @if (task.HasExpiredLease)
+                                    {
+                                        <span class="status-pill danger">Lease expired</span>
+                                    }
+                                </div>
+                            </div>
+                        </a>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="panel">
+            <div class="panel-heading">
+                <h2>Knowledge Index</h2>
+                @if (Knowledge is not null)
+                {
+                    <span class="@WorkspaceUiFormatting.StatusClass(Knowledge.State)">@Knowledge.State</span>
+                }
+            </div>
+            @if (Knowledge is null)
+            {
+                <p class="empty">Knowledge index not loaded.</p>
+            }
+            else if (Knowledge.State != "indexed")
+            {
+                <p class="empty">@Knowledge.Reason</p>
+            }
+            else
+            {
+                <dl class="kv-grid">
+                    <dt>Validation</dt>
+                    <dd><span class="status-pill @(Knowledge.ValidationState == "valid" ? "ok" : "warn")">@Knowledge.ValidationState</span></dd>
+                    <dt>Graph</dt>
+                    <dd>@Knowledge.DocumentCount documents, @Knowledge.EdgeCount edges</dd>
+                    <dt>Diagnostics</dt>
+                    <dd>@WorkspaceUiFormatting.DiagnosticCountLabel(Knowledge)</dd>
+                    <dt>Skills</dt>
+                    <dd>@Skills.Count indexed (MCP Skills)</dd>
+                    <dt>Index</dt>
+                    <dd><code>@Knowledge.IndexPath</code></dd>
+                </dl>
+
+                @if (Knowledge.Roots.Count > 0)
+                {
+                    <h3>Mounted Libraries</h3>
+                    <div class="list">
+                        @foreach (var library in Knowledge.Roots)
+                        {
+                            <div class="row">
+                                <strong>@(library.Title ?? library.Key)</strong>
+                                <span class="muted">@library.Key &middot; @library.Visibility / @library.Access &middot; mount @WorkspaceUiFormatting.TextOrDash(library.Mount)</span>
+                                <code>@library.Path</code>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </section>
+    </div>
+
+    @if (Diagnostics.Count > 0)
+    {
+        <section class="panel">
+            <div class="panel-heading">
+                <h2>Knowledge Diagnostics</h2>
+                <span class="status-pill warn">@Diagnostics.Count shown</span>
+            </div>
+            <div class="list">
+                @foreach (var diagnostic in Diagnostics.Take(8))
+                {
+                    <div class="row">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <span class="@WorkspaceUiFormatting.SeverityClass(diagnostic.Severity)">@diagnostic.Severity</span>
+                            <strong>@diagnostic.Code</strong>
+                            <span class="muted">@WorkspaceUiFormatting.TextOrDash(diagnostic.RelativePath)</span>
+                        </div>
+                        <span>@diagnostic.Message</span>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public WorkspaceRecord Workspace { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public WorkspaceTaskCounts Counts { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentTask> Tasks { get; set; } = [];
+
+    [Parameter]
+    public KnowledgeIndexSummary? Knowledge { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<KnowledgeDiagnostic> Diagnostics { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<WorkspaceSkillSummary> Skills { get; set; } = [];
+
+    [Parameter]
+    public int DeadLinkCount { get; set; }
+}

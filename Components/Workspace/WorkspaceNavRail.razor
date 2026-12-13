@@ -1,0 +1,80 @@
+@using Cyberdyne.Storage
+@using Cyberdyne.Workspaces
+
+<aside class="workspace-rail" aria-label="Workspace navigation">
+    <div class="rail-workspace-header">
+        <a class="rail-back" href="/workspaces">&larr; All Workspaces</a>
+        <h2 class="rail-workspace-name">@Workspace.Name</h2>
+        <div class="rail-workspace-key">@Workspace.Key</div>
+    </div>
+
+    <div class="rail-group">
+        <div class="rail-group-label">Workspace</div>
+        <a class="rail-link @(ActiveSection == "overview" ? "active" : "")" href="@TabUrl("overview")">
+            <span class="rail-link-left">
+                <svg class="rail-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+                <span>Overview</span>
+            </span>
+        </a>
+        <a class="rail-link @(ActiveSection == "tasks" ? "active" : "")" href="@TabUrl("tasks")">
+            <span class="rail-link-left">
+                <svg class="rail-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg>
+                <span>Tasks</span>
+            </span>
+            @if (InboxCount > 0 || Counts.ExpiredLeaseCount > 0 || AssetSignOffCount > 0)
+            {
+                <span class="rail-count warn" title="Needs input, awaiting review, or expired lease">@Counts.TotalTasks</span>
+            }
+            else if (Counts.TotalTasks > 0)
+            {
+                <span class="rail-count">@Counts.TotalTasks</span>
+            }
+        </a>
+        <a class="rail-link @(ActiveSection == "knowledge" ? "active" : "")" href="@TabUrl("documents")">
+            <span class="rail-link-left">
+                <svg class="rail-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h5.5L13 5.5V14H4V2z"/><path d="M9.5 2V5.5H13"/></svg>
+                <span>Knowledge</span>
+            </span>
+            @if (DeadLinkCount > 0 || PendingSuggestionCount > 0)
+            {
+                <span class="rail-count warn" title="@PendingSuggestionCount pending suggestion(s), @DeadLinkCount dead link(s)">@DocumentCount</span>
+            }
+            else if (DocumentCount > 0)
+            {
+                <span class="rail-count">@DocumentCount</span>
+            }
+        </a>
+        <a class="rail-link @(ActiveSection == "setup" ? "active" : "")" href="@TabUrl("setup")">
+            <span class="rail-link-left">
+                <svg class="rail-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 5L2 8l3 3M11 5l3 3-3 3M9.5 3l-3 10"/></svg>
+                <span>Setup</span>
+            </span>
+            @if (SkillsCount > 0)
+            {
+                <span class="rail-count" title="@SkillsCount indexed MCP skill(s)">@SkillsCount</span>
+            }
+        </a>
+    </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public WorkspaceRecord Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public string ActiveTab { get; set; } = "overview";
+    [Parameter, EditorRequired] public WorkspaceTaskCounts Counts { get; set; } = default!;
+    [Parameter] public int InboxCount { get; set; }
+    [Parameter] public int AssetSignOffCount { get; set; }
+    [Parameter] public int DocumentCount { get; set; }
+    [Parameter] public int DeadLinkCount { get; set; }
+    [Parameter] public int PendingSuggestionCount { get; set; }
+    [Parameter] public int SkillsCount { get; set; }
+
+    private string ActiveSection => ActiveTab switch
+    {
+        "tasks" or "inbox" or "worktrees" or "assets" => "tasks",
+        "documents" or "suggestions" or "tags" or "dead-links" or "knowledge" => "knowledge",
+        "setup" or "mcp" or "skills" or "settings" => "setup",
+        _ => "overview"
+    };
+
+    private string TabUrl(string tab) => WorkspaceUiFormatting.TabUrl(Workspace.Key, tab);
+}

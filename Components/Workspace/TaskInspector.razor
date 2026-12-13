@@ -1,0 +1,269 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var isSignOffMode = TaskSignOffRules.IsSignOffMode(Task);
+    var hasDesigns = TaskSignOffRules.HasDesigns(Task);
+    var openRequests = Task.Requests.Where(r => r.IsOpen).ToList();
+    var closedRequests = Task.Requests.Where(r => !r.IsOpen).ToList();
+}
+
+<aside class="task-inspector" aria-label="Task detail">
+    <div class="inspector-header">
+        <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="state-pill state-@Task.State">@TaskSignOffRules.FormatState(Task.State)</span>
+                <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(Task.Priority)">P@(Task.Priority)</span>
+                @if (!string.IsNullOrWhiteSpace(Task.Lease?.AgentKey ?? Task.RequiredAgentKey))
+                {
+                    <span class="badge agent">@(Task.Lease?.AgentKey ?? Task.RequiredAgentKey)</span>
+                }
+                @if (Task.NeedsInput)
+                {
+                    <span class="needs-input-pill">needs input</span>
+                }
+                @if (hasDesigns)
+                {
+                    <span class="role-chip design">design</span>
+                }
+            </div>
+            <h2>@Task.Title</h2>
+            <code>@Task.TaskId</code>
+        </div>
+    </div>
+
+    @if (openRequests.Count > 0)
+    {
+        <div class="inspector-section">
+            <h4>Input Requested (@openRequests.Count)</h4>
+            <div class="stack" style="gap: 12px;">
+                @foreach (var req in openRequests)
+                {
+                    <TaskInputRequestCard WorkspaceKey="@WorkspaceKey" Task="@Task" Request="@req" ReturnTab="tasks" />
+                }
+            </div>
+        </div>
+    }
+
+    @if (hasDesigns)
+    {
+        <TaskSignOffBanner Task="@Task" />
+    }
+
+    @if (isSignOffMode)
+    {
+        <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@Task" Role="@TaskAttachmentRoles.Design" />
+        <TaskReviewSection WorkspaceKey="@WorkspaceKey" Task="@Task" ReturnTab="tasks" />
+        <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@Task" Role="@TaskAttachmentRoles.Evidence" />
+        <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@Task" Role="@TaskAttachmentRoles.Asset" />
+        @AttachmentUpload()
+        <details class="inspector-fold">
+            <summary>Description</summary>
+            @DescriptionBody()
+        </details>
+        <details class="inspector-fold">
+            <summary>Lease &amp; Worktree</summary>
+            @LeaseBody()
+        </details>
+        <details class="inspector-fold">
+            <summary>Audit Timeline (@Task.Events.Count)</summary>
+            @TimelineBody()
+        </details>
+    }
+    else
+    {
+        <div class="inspector-section">
+            <h4>Description</h4>
+            @DescriptionBody()
+        </div>
+        <div class="inspector-section">
+            <h4>Lease &amp; Worktree</h4>
+            @LeaseBody()
+        </div>
+        @foreach (var role in TaskAttachmentRoles.All)
+        {
+            <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@Task" Role="@role" />
+        }
+        @AttachmentUpload()
+        @if (Task.Review is not null
+            || Task.State == TaskLeaseStates.AwaitingReview
+            || Task.State == TaskLeaseStates.Approved)
+        {
+            <TaskReviewSection WorkspaceKey="@WorkspaceKey" Task="@Task" ReturnTab="tasks" />
+        }
+        @if (closedRequests.Count > 0)
+        {
+            <div class="inspector-section">
+                <h4>Answered Requests (@closedRequests.Count)</h4>
+                <div class="stack" style="gap: 10px;">
+                    @foreach (var req in closedRequests)
+                    {
+                        <div class="request-card answered">
+                            <div class="request-card-head">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <span class="status-pill @(req.State == TaskInputRequestStates.Answered ? "ok" : "")">@req.State</span>
+                                    <code>@req.RequestId</code>
+                                </div>
+                                @if (req.Answer is not null)
+                                {
+                                    <span class="muted" style="font-size:0.74rem;">@WorkspaceUiFormatting.ShortDate(req.Answer.AnsweredAt) by <code>@WorkspaceUiFormatting.ShortActor(req.Answer.AnsweredBy)</code></span>
+                                }
+                            </div>
+                            <div style="font-size:0.84rem;font-weight:600;color:var(--ink-secondary);">@req.Prompt</div>
+                            @if (req.Answer is not null && req.Answer.Values.Count > 0)
+                            {
+                                <dl class="answered-kv">
+                                    @foreach (var field in req.Fields)
+                                    {
+                                        if (req.Answer.Values.TryGetValue(field.Key, out var value))
+                                        {
+                                            <dt>@field.Label</dt>
+                                            <dd>@(field.Kind == TaskInputFieldKinds.Bool ? (value == "true" ? "Yes" : "No") : value)</dd>
+                                        }
+                                    }
+                                </dl>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        <div class="inspector-section">
+            <h4>Audit Timeline (@Task.Events.Count)</h4>
+            @TimelineBody()
+        </div>
+    }
+</aside>
+
+<AttachmentViewer WorkspaceKey="@WorkspaceKey" Task="@Task" />
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+
+    private RenderFragment DescriptionBody() =>
+        @<div class="inspector-body">
+            @if (string.IsNullOrWhiteSpace(Task.Description))
+            {
+                <p class="empty">No description provided.</p>
+            }
+            else
+            {
+                <div style="white-space:pre-wrap;font-size:0.86rem;line-height:1.55;">@Task.Description</div>
+            }
+        </div>;
+
+    private RenderFragment LeaseBody() =>
+        @<div class="inspector-body">
+            <dl class="kv-grid">
+                <dt>Lease</dt>
+                <dd>
+                    @if (Task.Lease is null)
+                    {
+                        <span class="muted">Unclaimed</span>
+                    }
+                    else
+                    {
+                        <span class="status-pill @(Task.HasExpiredLease ? "danger" : "ok")">
+                            @(Task.HasExpiredLease ? "Expired" : "Active")
+                        </span>
+                        <span><code>@Task.Lease.Holder</code></span>
+                        <div class="muted" style="font-size:0.74rem;margin-top:3px;">Expires @Task.Lease.ExpiresAt.ToString("u")</div>
+                    }
+                </dd>
+                <dt>Branch</dt>
+                <dd>
+                    @if (!string.IsNullOrWhiteSpace(Task.Worktree?.Branch))
+                    {
+                        <span class="branch-chip">@Task.Worktree.Branch</span>
+                    }
+                    else
+                    {
+                        <span class="muted">-</span>
+                    }
+                </dd>
+                <dt>Worktree</dt>
+                <dd>
+                    <code>@WorkspaceUiFormatting.TextOrDash(Task.Worktree?.Path)</code>
+                    @if (!string.IsNullOrWhiteSpace(Task.Worktree?.Path) || !string.IsNullOrWhiteSpace(Task.Worktree?.Branch))
+                    {
+                        <div style="margin-top:4px;">
+                            <a class="ghost-button btn-sm" style="padding:2px 6px;" href="@WorkspaceUiFormatting.WorktreeDetailUrl(WorkspaceKey, Task.TaskId)">View in Worktrees &rarr;</a>
+                        </div>
+                    }
+                </dd>
+                @if (!string.IsNullOrWhiteSpace(Task.Worktree?.BaseSha) || !string.IsNullOrWhiteSpace(Task.Worktree?.HeadSha))
+                {
+                    <dt>Commits</dt>
+                    <dd>
+                        <code>@WorkspaceUiFormatting.ShortSha(Task.Worktree?.BaseSha)</code> &rarr; <code>@WorkspaceUiFormatting.ShortSha(Task.Worktree?.HeadSha)</code>
+                    </dd>
+                }
+                <dt>Updated</dt>
+                <dd>@Task.UpdatedAt.ToString("u")</dd>
+            </dl>
+
+            @if (Task.Lease is not null)
+            {
+                <form method="post" action="@WorkspaceUiFormatting.TaskForceReleaseAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:6px;">
+                    <AntiforgeryToken />
+                    <button type="submit" class="danger-button btn-sm">Force Release Lease</button>
+                </form>
+            }
+        </div>;
+
+    private RenderFragment AttachmentUpload() =>
+        @<div class="inspector-section">
+            <h4>@(Task.Attachments.Count == 0 ? "Attachments (0)" : "Add attachment")</h4>
+            <form class="attachment-upload" method="post" enctype="multipart/form-data" action="@WorkspaceUiFormatting.TaskAttachmentsAction(WorkspaceKey, Task.TaskId)" data-enhance="false" data-attachment-paste>
+                <AntiforgeryToken />
+                <input type="file" name="files" multiple required />
+                <select name="role" aria-label="Attachment role">
+                    @foreach (var role in new[] { TaskAttachmentRoles.Evidence, TaskAttachmentRoles.Design, TaskAttachmentRoles.Asset })
+                    {
+                        <option value="@role">Role: @role</option>
+                    }
+                </select>
+                <input type="text" name="description" placeholder="What to judge / note - click here and paste a screenshot" autocomplete="off" />
+                <button type="submit" class="secondary-button btn-sm">Attach</button>
+            </form>
+        </div>;
+
+    private RenderFragment TimelineBody() =>
+        @<div class="inspector-body">
+            @if (Task.Events.Count == 0)
+            {
+                <p class="empty">No events recorded.</p>
+            }
+            else
+            {
+                <div class="event-feed">
+                    @foreach (var ev in Task.Events.OrderByDescending(e => e.EventId))
+                    {
+                        <div class="event-item">
+                            <div class="event-item-head">
+                                <strong>@ev.Action</strong>
+                                <span class="muted" style="font-size:0.72rem;">@ev.FromState &rarr; @ev.ToState</span>
+                            </div>
+                            <div class="event-item-meta">
+                                @if (!string.IsNullOrWhiteSpace(ev.ActorId))
+                                {
+                                    <span>@ev.ActorId</span>
+                                    <span>&middot;</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(ev.AgentKey))
+                                {
+                                    <span>agent @ev.AgentKey</span>
+                                    <span>&middot;</span>
+                                }
+                                <span>@ev.CreatedAt.ToString("u")</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>;
+}

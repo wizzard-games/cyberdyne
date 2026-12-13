@@ -1,0 +1,95 @@
+@using Cyberdyne.Workspaces
+@inject WorkspaceRollupService Rollups
+
+<PageTitle>Workspaces — Cyberdyne</PageTitle>
+
+<section class="hero-banner">
+    <div>
+        <p class="eyebrow">Directory</p>
+        <h1>Workspaces</h1>
+        <p class="subtitle">Each workspace isolates Knowledge, agent profiles, and durable task leases.</p>
+    </div>
+</section>
+
+<section class="split">
+    <form class="panel" method="post" action="/workspaces/create" data-enhance="false">
+        <AntiforgeryToken />
+        <h2>Create workspace</h2>
+        <label>
+            Name
+            <input name="name" autocomplete="off" placeholder="e.g. Cyberdyne" required />
+        </label>
+        <label>
+            Key
+            <input name="key" autocomplete="off" placeholder="auto-derived if blank" pattern="[a-z0-9][a-z0-9-]{1,62}[a-z0-9]" />
+            <span>Optional URL slug (lowercase letters, digits, hyphens).</span>
+        </label>
+        <label>
+            Root path
+            <input name="rootPath" autocomplete="off" placeholder="C:\code\my-repo" />
+            <span>Repository directory for Knowledge indexing and worktrees.</span>
+        </label>
+        <div class="form-actions">
+            <button type="submit">Create Workspace</button>
+        </div>
+    </form>
+
+    <div>
+        @if (_workspaces.Count == 0)
+        {
+            <div class="panel">
+                <p class="empty">No workspaces yet. Create one on the left or run <code>cyberdyne init</code> in a repo.</p>
+            </div>
+        }
+        else
+        {
+            <div class="workspace-grid">
+                @foreach (var item in _workspaces)
+                {
+                    var counts = item.Counts;
+                    <article class="workspace-card">
+                        <div class="workspace-card-head">
+                            <div>
+                                <a class="workspace-card-title" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}")">@item.Workspace.Name</a>
+                                <div class="workspace-card-key">@item.Workspace.Key</div>
+                            </div>
+                            <span class="status-pill">@counts.TotalTasks task@(counts.TotalTasks == 1 ? "" : "s")</span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(item.Workspace.RootPath))
+                        {
+                            <div class="workspace-card-path" title="@item.Workspace.RootPath">@item.Workspace.RootPath</div>
+                        }
+                        <div class="workspace-card-stats">
+                            @if (counts.AwaitingReviewCount > 0)
+                            {
+                                <span class="state-pill state-awaiting_review">@counts.AwaitingReviewCount awaiting review</span>
+                            }
+                            @if (counts.InProgressCount > 0)
+                            {
+                                <span class="state-pill state-in_progress">@counts.InProgressCount in progress</span>
+                            }
+                            <span class="status-pill">@counts.WorktreeCount worktree@(counts.WorktreeCount == 1 ? "" : "s")</span>
+                        </div>
+                        <div class="workspace-card-footer">
+                            <a class="button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}")">Open</a>
+                            <a class="secondary-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=tasks")">Tasks</a>
+                            <a class="ghost-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=worktrees")">Worktrees</a>
+                            <a class="ghost-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=documents")">Documents</a>
+                            <a class="ghost-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=mcp")">MCP</a>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    private IReadOnlyList<WorkspaceRollupItem> _workspaces = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var portfolio = await Rollups.GetPortfolioRollupAsync(attentionLimit: 0);
+        _workspaces = portfolio.Workspaces;
+    }
+}

@@ -1,0 +1,176 @@
+@using Cyberdyne.Knowledge
+@using Cyberdyne.Workspaces
+
+@{
+    var filteredDocuments = DocumentExplorerTree.FilterDocuments(Documents, SelectedKind, SearchQuery);
+    var treeRows = DocumentExplorerTree.BuildRows(filteredDocuments);
+}
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Knowledge Graph</p>
+        <h1>Documents</h1>
+    </div>
+</div>
+
+<div class="documents-workspace">
+    <div class="explorer-sidebar">
+        <div class="panel">
+            <form class="search-filter-box" method="get" action="@($"/workspaces/{WorkspaceKey}")">
+                <input type="hidden" name="tab" value="documents" />
+                @if (!string.IsNullOrEmpty(SelectedDocumentId))
+                {
+                    <input type="hidden" name="docId" value="@SelectedDocumentId" />
+                }
+                <label>
+                    Search Documents
+                    <input type="text" name="search" placeholder="Filter by title or path..." value="@SearchQuery" autocomplete="off" />
+                </label>
+                <label>
+                    Kind
+                    <select name="kind" onchange="this.form.submit()">
+                        <option value="" selected="@(string.IsNullOrEmpty(SelectedKind))">All Kinds</option>
+                        <option value="wiki" selected="@(SelectedKind == "wiki")">Wiki</option>
+                        <option value="view" selected="@(SelectedKind == "view")">View</option>
+                        <option value="skill" selected="@(SelectedKind == "skill")">Skill</option>
+                    </select>
+                </label>
+                <button type="submit" style="display: none;">Search</button>
+            </form>
+        </div>
+
+        <div class="document-tree">
+            <div class="document-tree-header">
+                <div>
+                    <strong>Explorer</strong>
+                    <span>@filteredDocuments.Count document@(WorkspaceUiFormatting.Plural(filteredDocuments.Count))</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(SearchQuery) || !string.IsNullOrWhiteSpace(SelectedKind))
+                {
+                    <a href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "documents")">Clear</a>
+                }
+            </div>
+
+            @if (filteredDocuments.Count == 0)
+            {
+                <p class="empty" style="padding:14px;">No documents found.</p>
+            }
+            else
+            {
+                @foreach (var row in treeRows)
+                {
+                    @if (row.IsFolder)
+                    {
+                        <div class="tree-row folder-row" style="@WorkspaceUiFormatting.TreeIndent(row.Depth)">
+                            <span>@row.Name</span>
+                            <span class="tree-count">@row.DocumentCount</span>
+                        </div>
+                    }
+                    else if (row.Document is { } doc)
+                    {
+                        <a class="tree-row document-row @(SelectedDocumentId == doc.Id ? "active" : "")"
+                           style="@WorkspaceUiFormatting.TreeIndent(row.Depth)"
+                           href="@WorkspaceUiFormatting.DocumentUrl(WorkspaceKey, SearchQuery, SelectedKind, doc.Id)">
+                            <span class="tree-document-text">
+                                <strong>@DocumentExplorerTree.DocumentTitle(doc)</strong>
+                                <span>@doc.RootKey:@doc.RelativePath</span>
+                            </span>
+                            <span class="tree-badges">
+                                <span class="badge @WorkspaceUiFormatting.BadgeClass(doc.Kind)">@doc.Kind</span>
+                                @if (!string.IsNullOrWhiteSpace(doc.Status))
+                                {
+                                    <span class="status-dot" title="@doc.Status"></span>
+                                }
+                            </span>
+                        </a>
+                    }
+                }
+            }
+        </div>
+    </div>
+
+    <div class="document-reader-shell">
+        @if (SelectedDocument is null)
+        {
+            <div class="document-empty-state">
+                <p>Select a document from the explorer to read its OKF Markdown.</p>
+            </div>
+        }
+        else
+        {
+            <div class="document-main">
+                <div class="document-toolbar">
+                    <div>
+                        <h3>@(SelectedDocument.Detail.Title ?? SelectedDocument.Detail.Id)</h3>
+                        <div class="detail-meta">
+                            <span class="badge @WorkspaceUiFormatting.BadgeClass(SelectedDocument.Detail.Kind)">@SelectedDocument.Detail.Kind</span>
+                            @if (!string.IsNullOrWhiteSpace(SelectedDocument.Detail.Status))
+                            {
+                                <span class="status-pill ok">@SelectedDocument.Detail.Status</span>
+                            }
+                            <code>@SelectedDocument.Detail.RelativePath</code>
+                            <span>Modified @WorkspaceUiFormatting.DateOrDash(SelectedDocument.Detail.ModifiedUtc)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <article class="markdown-body">
+                    @((MarkupString)SelectedDocument.RenderedHtml)
+                </article>
+            </div>
+
+            <aside class="document-side-rail">
+                <h4>Links</h4>
+                <dl class="document-link-stats">
+                    <div>
+                        <dt>Incoming</dt>
+                        <dd>@SelectedDocument.Detail.IncomingEdges.Count</dd>
+                    </div>
+                    <div>
+                        <dt>Outgoing</dt>
+                        <dd>@SelectedDocument.LinkPreviews.Count</dd>
+                    </div>
+                </dl>
+                @if (SelectedDocument.LinkPreviews.Count > 0)
+                {
+                    <div class="document-link-list">
+                        @foreach (var preview in SelectedDocument.LinkPreviews)
+                        {
+                            @if (preview.IsResolved && !string.IsNullOrWhiteSpace(preview.DocumentId))
+                            {
+                                <a href="@WorkspaceUiFormatting.DocumentUrl(WorkspaceKey, SearchQuery, SelectedKind, preview.DocumentId)">
+                                    <strong>@(preview.Title ?? preview.DocumentId)</strong>
+                                    <span>@preview.Path</span>
+                                </a>
+                            }
+                            else
+                            {
+                                <span class="unresolved-link-row">@preview.Target</span>
+                            }
+                        }
+                    </div>
+                }
+            </aside>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<KnowledgeDocumentSummary>? Documents { get; set; }
+
+    [Parameter]
+    public string SearchQuery { get; set; } = "";
+
+    [Parameter]
+    public string SelectedKind { get; set; } = "";
+
+    [Parameter]
+    public string? SelectedDocumentId { get; set; }
+
+    [Parameter]
+    public KnowledgeDocumentContentView? SelectedDocument { get; set; }
+}

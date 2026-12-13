@@ -1,0 +1,209 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Git Worktrees</p>
+        <h1>Worktrees</h1>
+        <p>Isolated git worktree checkouts and branches bound to agent tasks and TTL leases.</p>
+    </div>
+</div>
+
+<div class="tasks-toolbar">
+    <div class="filter-pills" role="navigation" aria-label="Filter worktrees by lease status">
+        <a class="filter-pill @(string.IsNullOrEmpty(SelectedFilter) ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "")">
+            All <span class="pill-count">@Worktrees.Count</span>
+        </a>
+        <a class="filter-pill @(SelectedFilter == "active" ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "active")">
+            Active Lease <span class="pill-count">@Worktrees.Count(w => !string.IsNullOrWhiteSpace(w.LeaseHolder) && !w.LeaseExpired)</span>
+        </a>
+        <a class="filter-pill @(SelectedFilter == "expired" ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "expired")">
+            Expired Lease <span class="pill-count">@Worktrees.Count(w => w.LeaseExpired)</span>
+        </a>
+        <a class="filter-pill @(SelectedFilter == "unleased" ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "unleased")">
+            Unleased <span class="pill-count">@Worktrees.Count(w => string.IsNullOrWhiteSpace(w.LeaseHolder))</span>
+        </a>
+    </div>
+</div>
+
+<div class="master-detail">
+    <div class="data-table-panel">
+        @if (FilteredWorktrees.Count == 0)
+        {
+            <div style="padding: 24px 20px;">
+                <p class="empty">
+                    @(string.IsNullOrEmpty(SelectedFilter)
+                        ? "No worktrees or branches are currently bound to tasks in this workspace."
+                        : "No worktrees match this lease filter.")
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="data-table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Branch</th>
+                            <th>Task</th>
+                            <th>State</th>
+                            <th>Lease</th>
+                            <th>Commits</th>
+                            <th>Updated</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var wt in FilteredWorktrees)
+                        {
+                            var isSelected = SelectedWorktree?.TaskId == wt.TaskId;
+                            <tr class="@(isSelected ? "selected" : "")">
+                                <td class="col-nowrap">
+                                    <a class="table-row-link" href="@WorkspaceUiFormatting.WorktreeDetailUrl(WorkspaceKey, wt.TaskId, SelectedFilter)">
+                                        <span class="branch-chip">@WorkspaceUiFormatting.TextOrDash(wt.Branch)</span>
+                                    </a>
+                                </td>
+                                <td>
+                                    <a class="table-row-link" href="@WorkspaceUiFormatting.WorktreeDetailUrl(WorkspaceKey, wt.TaskId, SelectedFilter)">@wt.Title</a>
+                                    <div class="table-row-sub">
+                                        <code>@wt.TaskId</code>
+                                        @if (!string.IsNullOrWhiteSpace(wt.AgentKey))
+                                        {
+                                            <span class="badge agent">@wt.AgentKey</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="col-nowrap">
+                                    <span class="state-pill state-@wt.State">@TaskSignOffRules.FormatState(wt.State)</span>
+                                </td>
+                                <td class="col-nowrap">
+                                    @if (wt.LeaseExpired)
+                                    {
+                                        <span class="status-pill danger">Expired</span>
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(wt.LeaseHolder))
+                                    {
+                                        <span class="status-pill ok" title="@wt.LeaseHolder">@WorkspaceUiFormatting.ShortActor(wt.LeaseHolder)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">Unleased</span>
+                                    }
+                                </td>
+                                <td class="col-mono">
+                                    @if (!string.IsNullOrWhiteSpace(wt.BaseSha) || !string.IsNullOrWhiteSpace(wt.HeadSha))
+                                    {
+                                        <span>@WorkspaceUiFormatting.ShortSha(wt.BaseSha) &rarr; @WorkspaceUiFormatting.ShortSha(wt.HeadSha)</span>
+                                    }
+                                    else
+                                    {
+                                        <span>-</span>
+                                    }
+                                </td>
+                                <td class="col-mono">@WorkspaceUiFormatting.ShortDate(wt.UpdatedAt)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    @if (SelectedWorktree is not null)
+    {
+        var wt = SelectedWorktree;
+        var pathDomId = $"wt-path-{WorkspaceUiFormatting.SanitizeDomId(wt.TaskId)}";
+        <aside class="task-inspector" aria-label="Worktree detail">
+            <div class="inspector-header">
+                <div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <span class="state-pill state-@wt.State">@TaskSignOffRules.FormatState(wt.State)</span>
+                        @if (!string.IsNullOrWhiteSpace(wt.AgentKey))
+                        {
+                            <span class="badge agent">@wt.AgentKey</span>
+                        }
+                        @if (wt.LeaseExpired)
+                        {
+                            <span class="status-pill danger">Lease expired</span>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(wt.LeaseHolder))
+                        {
+                            <span class="status-pill ok">Active lease</span>
+                        }
+                    </div>
+                    <h2>@WorkspaceUiFormatting.TextOrDash(wt.Branch)</h2>
+                    <code>@wt.TaskId</code>
+                </div>
+                <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, wt.TaskId)">Open Task &rarr;</a>
+            </div>
+
+            <div class="inspector-section">
+                <h4>Checkout Path</h4>
+                <div class="wt-path-row">
+                    <code id="@pathDomId">@WorkspaceUiFormatting.TextOrDash(wt.WorktreePath)</code>
+                    @if (!string.IsNullOrWhiteSpace(wt.WorktreePath))
+                    {
+                        <button type="button" class="secondary-button btn-sm" data-copy-target="@pathDomId">Copy</button>
+                    }
+                </div>
+            </div>
+
+            <div class="inspector-section">
+                <h4>Binding &amp; Lease</h4>
+                <dl class="kv-grid">
+                    <dt>Task</dt>
+                    <dd><a href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, wt.TaskId)">@wt.Title</a></dd>
+                    <dt>Branch</dt>
+                    <dd><span class="branch-chip">@WorkspaceUiFormatting.TextOrDash(wt.Branch)</span></dd>
+                    <dt>Commits</dt>
+                    <dd><code>@WorkspaceUiFormatting.ShortSha(wt.BaseSha)</code> &rarr; <code>@WorkspaceUiFormatting.ShortSha(wt.HeadSha)</code></dd>
+                    <dt>Lease Holder</dt>
+                    <dd>
+                        @if (string.IsNullOrWhiteSpace(wt.LeaseHolder))
+                        {
+                            <span class="muted">Unleased</span>
+                        }
+                        else
+                        {
+                            <code>@wt.LeaseHolder</code>
+                        }
+                    </dd>
+                    <dt>Lease Expires</dt>
+                    <dd>@WorkspaceUiFormatting.DateOrDash(wt.LeaseExpiresAt)</dd>
+                    <dt>Updated</dt>
+                    <dd>@wt.UpdatedAt.ToString("u")</dd>
+                </dl>
+
+                @if (!string.IsNullOrWhiteSpace(wt.LeaseHolder))
+                {
+                    <form method="post" action="@WorkspaceUiFormatting.TaskForceReleaseAction(WorkspaceKey, wt.TaskId)" data-enhance="false" style="margin-top:8px;">
+                        <AntiforgeryToken />
+                        <button type="submit" class="danger-button btn-sm">Force Release Lease</button>
+                    </form>
+                }
+            </div>
+        </aside>
+    }
+    else
+    {
+        <div class="detail-empty">
+            Select a worktree from the table to inspect its checkout path, branch commits, and lease status.
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WorktreeTaskSummary> Worktrees { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WorktreeTaskSummary> FilteredWorktrees { get; set; } = [];
+
+    [Parameter]
+    public string SelectedFilter { get; set; } = "";
+
+    [Parameter]
+    public WorktreeTaskSummary? SelectedWorktree { get; set; }
+}

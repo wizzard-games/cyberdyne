@@ -1,0 +1,22 @@
+.cyberdyne/
+bin/
+obj/
+Cyberdyne.Tests/bin/
+Cyberdyne.Tests/obj/
+.vs/
+.tmpbuild*/
+Cyberdyne.Tests/.tmpbuild*/
+.tmpdata*/
+.tmpsdk*/
+out/dynamic-tools-ui/
+
+# One-off scratch / probe dirs at the repo root (e.g. _mcpprobe/)
+/_*/
+McpApps/node_modules/
+
+# Local agent / environment state
+.claude/settings.local.json
+.claude/worktrees/
+.env
+.env.*
+

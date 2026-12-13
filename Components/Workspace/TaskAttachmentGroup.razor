@@ -1,0 +1,65 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var attachments = TaskSignOffRules.AttachmentsInRole(Task, Role);
+}
+
+@if (attachments.Count > 0)
+{
+    var isDesign = Role == TaskAttachmentRoles.Design;
+    <div class="inspector-section">
+        <div class="role-group-head">
+            <h4>@WorkspaceUiFormatting.RoleTitle(Role) (@attachments.Count) <span class="role-chip @Role">@Role</span></h4>
+        </div>
+        <div class="@(isDesign ? "design-grid" : "attachment-grid")">
+            @foreach (var attachment in attachments)
+            {
+                var url = WorkspaceUiFormatting.TaskAttachmentUrl(WorkspaceKey, attachment);
+                <figure class="@(isDesign ? "design-card" : "attachment-card")">
+                    @if (attachment.IsImage)
+                    {
+                        <a class="attachment-thumb" href="@url" target="_blank" rel="noopener" data-viewer-open="@TaskSignOffRules.ViewerIndex(Task, attachment)" title="Open in the viewer">
+                            <img src="@url" alt="@attachment.FileName" loading="lazy" />
+                        </a>
+                    }
+                    else
+                    {
+                        <a href="@url" target="_blank" rel="noopener">
+                            <span class="attachment-file-icon">@WorkspaceUiFormatting.AttachmentExtension(attachment.FileName)</span>
+                        </a>
+                    }
+                    <figcaption>
+                        <a class="attachment-name" href="@url" target="_blank" rel="noopener" title="@attachment.FileName">@attachment.FileName</a>
+                        @if (!string.IsNullOrWhiteSpace(attachment.Description))
+                        {
+                            <span class="attachment-judge">
+                                @if (isDesign)
+                                {
+                                    <b>Judge</b>
+                                }
+                                @attachment.Description
+                            </span>
+                        }
+                        <span class="muted">@WorkspaceUiFormatting.FormatBytes(attachment.SizeBytes)@(string.IsNullOrWhiteSpace(attachment.AddedBy) ? "" : $" / {WorkspaceUiFormatting.ShortActor(attachment.AddedBy)}") / @attachment.CreatedAt.ToString("HH:mm")</span>
+                        <form method="post" action="@($"{url}/delete")" data-enhance="false" onsubmit="return confirm('Remove this attachment?');">
+                            <AntiforgeryToken />
+                            <button type="submit" class="secondary-button attachment-remove">Remove</button>
+                        </form>
+                    </figcaption>
+                </figure>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public string Role { get; set; } = TaskAttachmentRoles.Evidence;
+}

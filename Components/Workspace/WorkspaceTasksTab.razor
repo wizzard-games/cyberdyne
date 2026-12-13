@@ -1,0 +1,190 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var isSignOffMode = TaskSignOffRules.IsSignOffMode(SelectedTask);
+}
+
+<details class="create-task-details" open="@ShowCreateTask">
+    <summary>+ New Task</summary>
+    <form class="create-task-panel" method="post" action="@WorkspaceUiFormatting.TaskCreateAction(WorkspaceKey)" data-enhance="false">
+        <AntiforgeryToken />
+        <div class="panel-heading">
+            <h2>Create Agent Task</h2>
+            <span class="muted">Starts in <code>open</code> state for any eligible agent to claim</span>
+        </div>
+        <label>
+            Title
+            <input type="text" name="title" placeholder="e.g. Implement retry backoff for webhook delivery" required autocomplete="off" />
+        </label>
+        <label>
+            Description &amp; Acceptance Criteria
+            <textarea name="description" rows="4" placeholder="Context, files to inspect, and what 'done' looks like..."></textarea>
+        </label>
+        <div class="form-grid-2">
+            <label>
+                Priority
+                <select name="priority">
+                    <option value="0">P0 — Normal (0)</option>
+                    <option value="1">P1 — High (1)</option>
+                    <option value="2">P2 — Urgent (2)</option>
+                    <option value="3">P3 — Critical (3)</option>
+                </select>
+            </label>
+            <label>
+                Required Agent
+                <input type="text" name="requiredAgentKey" placeholder="Optional — any agent" autocomplete="off" />
+            </label>
+        </div>
+        <label>
+            Custom Task ID
+            <input type="text" name="taskId" placeholder="Optional — leave blank to auto-generate (e.g. task-ui-redesign)" autocomplete="off" />
+        </label>
+        <div class="form-actions">
+            <button type="submit">Create Task</button>
+            <a class="ghost-button" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "tasks")">Cancel</a>
+        </div>
+    </form>
+</details>
+
+<div class="tasks-toolbar">
+    <div class="filter-pills" role="navigation" aria-label="Filter tasks by state">
+        <a class="filter-pill @(string.IsNullOrEmpty(SelectedTaskState) ? "active" : "")" href="@WorkspaceUiFormatting.TaskFilterUrl(WorkspaceKey, "", SelectedTaskId)">
+            All <span class="pill-count">@Tasks.Count</span>
+        </a>
+        @foreach (var state in WorkspaceUiFormatting.TaskStatesOrder)
+        {
+            var count = Tasks.Count(t => t.State == state);
+            <a class="filter-pill @(SelectedTaskState == state ? "active" : "")" href="@WorkspaceUiFormatting.TaskFilterUrl(WorkspaceKey, state, SelectedTaskId)">
+                @TaskSignOffRules.FormatState(state) <span class="pill-count">@count</span>
+            </a>
+        }
+    </div>
+</div>
+
+<div class="master-detail @(isSignOffMode ? "review-mode" : "")">
+    <div class="data-table-panel">
+        @if (FilteredTasks.Count == 0)
+        {
+            <div style="padding: 24px 20px;">
+                <p class="empty">
+                    @(string.IsNullOrEmpty(SelectedTaskState)
+                        ? "No agent tasks have been created yet. Use '+ New Task' above or call the task_create MCP tool."
+                        : $"No tasks currently in state '{TaskSignOffRules.FormatState(SelectedTaskState)}'.")
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="data-table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>State</th>
+                            <th>Task</th>
+                            <th>Pri</th>
+                            <th>Agent</th>
+                            <th>Lease</th>
+                            <th>Updated</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var task in FilteredTasks)
+                        {
+                            var isSelected = SelectedTask?.TaskId == task.TaskId;
+                            <tr class="@(isSelected ? "selected" : "")">
+                                <td class="col-nowrap">
+                                    <span class="state-pill state-@task.State">@TaskSignOffRules.FormatState(task.State)</span>
+                                </td>
+                                <td>
+                                    <a class="table-row-link" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, task.TaskId, SelectedTaskState)">@task.Title</a>
+                                    <div class="table-row-sub">
+                                        <code>@task.TaskId</code>
+                                        @if (task.NeedsInput)
+                                        {
+                                            <span class="needs-input-pill">needs input</span>
+                                        }
+                                        @if (TaskSignOffRules.HasDesigns(task))
+                                        {
+                                            <span class="role-chip design">design</span>
+                                        }
+                                        @if (task.Attachments.Count > 0)
+                                        {
+                                            <span>@task.Attachments.Count file@(WorkspaceUiFormatting.Plural(task.Attachments.Count))</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(task.Worktree?.Branch))
+                                        {
+                                            <span class="branch-chip" title="@task.Worktree.Path">@task.Worktree.Branch</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="col-nowrap">
+                                    <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(task.Priority)">P@(task.Priority)</span>
+                                </td>
+                                <td class="col-nowrap">
+                                    @if (!string.IsNullOrWhiteSpace(task.Lease?.AgentKey ?? task.RequiredAgentKey))
+                                    {
+                                        <span class="badge agent">@(task.Lease?.AgentKey ?? task.RequiredAgentKey)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">-</span>
+                                    }
+                                </td>
+                                <td class="col-nowrap">
+                                    @if (task.HasExpiredLease)
+                                    {
+                                        <span class="status-pill danger">Expired</span>
+                                    }
+                                    else if (task.HasActiveLease && task.Lease is not null)
+                                    {
+                                        <span class="status-pill ok" title="@task.Lease.Holder">@WorkspaceUiFormatting.ShortActor(task.Lease.Holder)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">Unclaimed</span>
+                                    }
+                                </td>
+                                <td class="col-mono">@WorkspaceUiFormatting.ShortDate(task.UpdatedAt)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    @if (SelectedTask is not null)
+    {
+        <TaskInspector WorkspaceKey="@WorkspaceKey" Task="@SelectedTask" />
+    }
+    else
+    {
+        <div class="detail-empty">
+            Select a task from the table to inspect its description, attachments, review packet, and audit timeline.
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentTask> Tasks { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentTask> FilteredTasks { get; set; } = [];
+
+    [Parameter]
+    public AgentTask? SelectedTask { get; set; }
+
+    [Parameter]
+    public string? SelectedTaskId { get; set; }
+
+    [Parameter]
+    public string SelectedTaskState { get; set; } = "";
+
+    [Parameter]
+    public bool ShowCreateTask { get; set; }
+}

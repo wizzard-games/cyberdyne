@@ -1,0 +1,175 @@
+@page "/"
+@page "/workspaces"
+@page "/workspaces/{WorkspaceKey}"
+@using Cyberdyne.Components.Workspace
+@using Cyberdyne.Workspaces
+@using Cyberdyne.Storage
+@using Cyberdyne.Knowledge
+@using Microsoft.AspNetCore.WebUtilities
+@inject NavigationManager Nav
+@inject WorkspaceRollupService Rollups
+@inject KnowledgeIndexService Index
+@inject KnowledgeDocumentContentService Content
+@inject IJSRuntime JS
+
+<PageTitle>@(Knowledge ? "Knowledge" : Inbox ? "Inbox" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
+@if (PortfolioData is not null)
+{
+<div class="signal mail-shell @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
+    <aside class="shell-side">
+        <button class="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" data-sidebar>
+            <Glyph Name="left" Size="16" />
+        </button>
+        <div class="workspace-head">
+            <button class="workspace-trigger" popovertarget="workspace-menu" title="Switch workspace" aria-label="Switch workspace">
+                <img class="brand-mark" src="/logo.svg" width="30" height="30" alt="" aria-hidden="true" />
+                <span class="workspace-title"><small>@(Current is null ? "Cyberdyne" : "Workspace")</small><strong>@(Current?.Name ?? "All workspaces")</strong></span>
+                <Glyph Name="unfold" Size="15" />
+            </button>
+            <button class="settings-button" title="Settings" aria-label="Settings" data-dialog="settings"><Glyph Name="settings" /></button>
+            <div popover id="workspace-menu">
+                <div class="bar"><span class="caps">Workspaces</span><small>Inbox</small></div>
+                @if (!Knowledge)
+                {
+                    <a href="/" aria-current="@(Current is null ? "page" : null)"><Glyph Name="all" />All workspaces<small>@All.Count</small></a>
+                }
+                @foreach (var w in PortfolioData.Workspaces.Select(r => r.Workspace))
+                {
+                    var n = WorkspaceNumber(w);
+                    <a href="@WorkspaceUiFormatting.TabUrl(w.Key, SwitchTab)" aria-current="@(Current?.Key == w.Key ? "page" : null)">
+                        <span class="workspace-mark" style="--tint:@Colors[n]"><Glyph Name="@Icons[n]" /></span>
+                        @w.Name
+                        @if (w.Key == Current?.Key) { <Glyph Name="check" Size="15" /> }
+                        <small>@All.Count(x => x.Workspace.Key == w.Key)</small>
+                    </a>
+                }
+                <button class="menu-settings" data-dialog="settings"><Glyph Name="settings" />Settings</button>
+                <a href="/workspaces"><Glyph Name="layers" />Manage workspaces</a>
+                <a href="/?tab=portfolio"><Glyph Name="graph" />Control Center</a>
+            </div>
+        </div>
+        <nav aria-label="Main">
+            <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
+            <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
+        </nav>
+        <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
+        @if (Knowledge && Session is not null)
+        {
+            <ExplorerTree Session="Session" Open="GoFile" Create="ShowCreate" />
+        }
+        else if (Inbox)
+        {
+            <div class="rail mailbox"><section>
+                <div class="caps">Inbox folders</div>
+                <div class="mail-folders">
+                @foreach (var (key,label,icon,color) in Folders)
+                {
+                    var count = Results.Count(x => Matches(x.Item,key));
+                    <a href="@MailUrl(key)" title="@label (@count)" aria-label="@label" style="--tone:@color" aria-current="@(Filter == key ? "page" : null)">
+                        <Glyph Name="@icon" Size="16" /><span>@label</span><small class="@(count == 0 ? "zero" : "")">@count</small>
+                    </a>
+                }
+                </div>
+            </section>
+            <a class="local" href="/workspaces" title="Manage workspaces"><i class="dot"></i>Manage workspaces</a></div>
+        }
+        else
+        {
+            <div class="rail mailbox">@Tools</div>
+        }
+    </aside>
+    <div class="mail-main">
+        <header class="bar top">
+            <div class="tools">
+                @if (Knowledge && ReturnUrl is not null)
+                {
+                    <a class="return" href="@ReturnUrl"><Glyph Name="back" /> Return to task</a>
+                }
+                @if (Current is not null)
+                {
+                    <button class="more" popovertarget="workspace-tools"><Glyph Name="all" Size="15" /> Tools <Glyph Name="down" Size="14" /></button>
+                    <div popover id="workspace-tools">@Tools</div>
+                }
+            </div>
+            @if (Inbox || Knowledge)
+            {
+                <label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Knowledge ? "Find files by name or path" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>
+            }
+        </header>
+        @if (Problem is not null)
+        {
+            <div role="alert" class="warning">@Problem</div>
+        }
+        else if (Inbox)
+        {
+            <main class="canvas">
+                <header class="hero"><img class="wave" src="/signal.svg" alt="" /><h1>@(Filter == "" ? "Inbox" : Folders.First(x=>x.Key==Filter).Label)</h1></header>
+                <div class="mail-body @(Selected is null ? "" : "reading")">
+                    <section class="messages">
+                        @if (Visible.Count == 0)
+                        {
+                            <div class="empty">
+                            @if (PortfolioData.Workspaces.Count == 0) { <a href="/workspaces">Create your first workspace</a> }
+                            else if (Filter != "" || Search != "") { <button @onclick="Clear">No matches. Clear filters</button> }
+                            else { <Glyph Name="Inbox" Size="28" /><h2>Inbox clear</h2><p>No pending reviews, questions or expired leases.</p> }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="message labels"><span>Workspace</span><span>Subject</span><span>Updated</span></div>
+                            @foreach (var row in Visible)
+                            {
+                                <a class="message @(Selected == row ? "chosen" : "")" href="@MailUrl(Filter,row)">
+                                    <span>@row.Workspace.Name</span><b>@row.Item.Headline</b><time title="@row.Item.CreatedAt.ToLocalTime()">@Age(row.Item.CreatedAt)</time>
+                                </a>
+                            }
+                        }
+                    </section>
+                    @if (Selected is { } selected)
+                    {
+                        <WorkspaceInboxTab @key="selected" WorkspaceKey="@selected.Workspace.Key" SelectedItem="@selected.Item" Global="@(Current is null)" CloseUrl="@MailUrl(Filter)" />
+                    }
+                </div>
+            </main>
+        }
+        else if (Knowledge && Session is not null)
+        {
+            <KnowledgeDesk @ref="Desk" @key="Session" Session="Session" Open="GoFile" Changed="StateHasChanged" />
+        }
+        else
+        {
+            <main class="other">
+                @if (DirectoryPage) { <Workspaces /> }
+                else if (Current is null) { <Portfolio /> }
+                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="Nav.Uri" /> }
+            </main>
+        }
+    </div>
+    <dialog id="settings" class="modal">
+        <form method="dialog">
+            <h2>Settings</h2>
+            <label>Inbox spacing<select @bind="Compact"><option value="False">Comfortable</option><option value="True">Compact</option></select></label>
+            <label>Default Knowledge workspace<select @bind="Preferred"><option value="">Last visited</option>
+            @foreach (var w in PortfolioData.Workspaces) { <option value="@w.Workspace.Key">@w.Workspace.Name</option> }
+            </select></label>
+            <p>Used from All workspaces when no task is selected.</p>
+            <div class="actions"><button class="primary" @onclick="SavePreferences">Done</button></div>
+        </form>
+    </dialog>
+</div>
+}
+
+@code {
+    private RenderFragment Tools => @<section class="tool-links">
+        @if (Current is not null)
+        {
+            @foreach (var (tab, title) in Links)
+            {
+                <a href="@WorkspaceUiFormatting.TabUrl(Current.Key, tab)" class="@(tab==Tab ? "chosen" : "")">@title</a>
+            }
+        }
+        <a href="/workspaces">Manage workspaces</a>
+        <a href="/?tab=portfolio">Control Center</a>
+    </section>;
+}

@@ -1,0 +1,221 @@
+@using Cyberdyne.Knowledge
+
+@{
+    var filtered = string.IsNullOrWhiteSpace(SelectedStatus)
+        ? Suggestions
+        : Suggestions.Where(s => string.Equals(s.Status, SelectedStatus, StringComparison.OrdinalIgnoreCase)).ToArray();
+    var pendingCount = Suggestions.Count(s => s.Status == KnowledgeSuggestionStatuses.Pending);
+    var acceptedCount = Suggestions.Count(s => s.Status == KnowledgeSuggestionStatuses.Accepted);
+    var rejectedCount = Suggestions.Count(s => s.Status == KnowledgeSuggestionStatuses.Rejected);
+}
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Knowledge Graph</p>
+        <h1>Suggestions</h1>
+        <p>Review proposed Knowledge edits, inspect the diff against the current file on disk, and accept or reject in one click.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="panel" style="border-color: var(--accent); margin-bottom: 16px;">
+        <strong style="color: var(--accent);">Could not apply suggestion:</strong>
+        <span>@ErrorMessage</span>
+    </div>
+}
+
+<div class="tasks-toolbar">
+    <div class="filter-pills" role="navigation" aria-label="Filter suggestions by status">
+        <a class="filter-pill @(SelectedStatus == KnowledgeSuggestionStatuses.Pending ? "active" : "")"
+           href="@WorkspaceUiFormatting.SuggestionsFilterUrl(WorkspaceKey, KnowledgeSuggestionStatuses.Pending)">
+            Pending <span class="pill-count">@pendingCount</span>
+        </a>
+        <a class="filter-pill @(SelectedStatus == KnowledgeSuggestionStatuses.Accepted ? "active" : "")"
+           href="@WorkspaceUiFormatting.SuggestionsFilterUrl(WorkspaceKey, KnowledgeSuggestionStatuses.Accepted)">
+            Accepted <span class="pill-count">@acceptedCount</span>
+        </a>
+        <a class="filter-pill @(SelectedStatus == KnowledgeSuggestionStatuses.Rejected ? "active" : "")"
+           href="@WorkspaceUiFormatting.SuggestionsFilterUrl(WorkspaceKey, KnowledgeSuggestionStatuses.Rejected)">
+            Rejected <span class="pill-count">@rejectedCount</span>
+        </a>
+        <a class="filter-pill @(string.IsNullOrEmpty(SelectedStatus) ? "active" : "")"
+           href="@WorkspaceUiFormatting.SuggestionsFilterUrl(WorkspaceKey, "")">
+            All <span class="pill-count">@Suggestions.Count</span>
+        </a>
+    </div>
+</div>
+
+<div class="master-detail">
+    <div class="data-table-panel">
+        @if (filtered.Count == 0)
+        {
+            <div style="padding: 28px 20px;">
+                <p class="empty">
+                    @(SelectedStatus == KnowledgeSuggestionStatuses.Pending
+                        ? "No pending Knowledge suggestions. Agents can propose edits with knowledge_suggest."
+                        : "No suggestions match this filter.")
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="data-table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Action</th>
+                            <th>Document</th>
+                            <th>Status</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var suggestion in filtered)
+                        {
+                            var isSelected = SelectedPreview?.Suggestion.SuggestionId == suggestion.SuggestionId;
+                            <tr class="@(isSelected ? "selected" : "")">
+                                <td class="col-nowrap">
+                                    <span class="badge">@suggestion.Kind</span>
+                                </td>
+                                <td>
+                                    <a class="table-row-link"
+                                       href="@WorkspaceUiFormatting.SuggestionDetailUrl(WorkspaceKey, suggestion.SuggestionId, SelectedStatus)">
+                                        @(suggestion.Summary ?? $"{suggestion.LibraryKey}:{suggestion.RelativePath}")
+                                    </a>
+                                    <div class="table-row-sub">
+                                        <code>@suggestion.LibraryKey:@suggestion.RelativePath</code>
+                                        @if (!string.IsNullOrWhiteSpace(suggestion.Author))
+                                        {
+                                            <span>by @suggestion.Author</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="col-nowrap">
+                                    <span class="status-pill @StatusPillClass(suggestion.Status)">@suggestion.Status</span>
+                                </td>
+                                <td class="col-mono">@WorkspaceUiFormatting.ShortDate(suggestion.CreatedUtc)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    @if (SelectedPreview is { } preview)
+    {
+        var s = preview.Suggestion;
+        <aside class="task-inspector" aria-label="Knowledge suggestion preview">
+            <div class="inspector-header">
+                <div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <span class="badge">@s.Kind</span>
+                        <span class="status-pill @StatusPillClass(s.Status)">@s.Status</span>
+                        @if (preview.IsStale && s.Status == KnowledgeSuggestionStatuses.Pending)
+                        {
+                            <span class="status-pill warn" title="The file on disk changed since this suggestion was created.">stale</span>
+                        }
+                    </div>
+                    <h3 style="margin-top:8px;">@(s.Summary ?? $"{s.LibraryKey}:{s.RelativePath}")</h3>
+                    <div class="detail-meta" style="margin-top:4px;">
+                        <code>@s.LibraryKey:@s.RelativePath</code>
+                        <span>@s.SuggestionId</span>
+                        @if (!string.IsNullOrWhiteSpace(s.Author))
+                        {
+                            <span>by @s.Author</span>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(preview.ApplyError) && s.Status == KnowledgeSuggestionStatuses.Pending)
+            {
+                <div class="panel" style="border-color: var(--accent); margin: 12px 0;">
+                    <strong style="color: var(--accent);">Cannot apply:</strong>
+                    <span>@preview.ApplyError</span>
+                </div>
+            }
+
+            @if (preview.DiffHunks.Count > 0)
+            {
+                <div class="diff-viewer" aria-label="Proposed diff">
+                    @foreach (var hunk in preview.DiffHunks)
+                    {
+                        <div class="diff-hunk">
+                            <div class="diff-hunk-header">
+                                @@ -@hunk.OldStart,@hunk.OldCount +@hunk.NewStart,@hunk.NewCount @@
+                            </div>
+                            @foreach (var line in hunk.Lines)
+                            {
+                                var prefix = line.Kind switch
+                                {
+                                    "add" => "+",
+                                    "remove" => "-",
+                                    _ => " "
+                                };
+                                <div class="diff-line diff-line-@line.Kind">
+                                    <span class="diff-gutter">@prefix</span>
+                                    <span class="diff-code">@line.Text</span>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else if (s.Status == KnowledgeSuggestionStatuses.Pending)
+            {
+                <p class="muted" style="margin: 12px 0;">No textual diff to preview.</p>
+            }
+
+            @if (s.Status == KnowledgeSuggestionStatuses.Pending)
+            {
+                <div class="suggestion-actions">
+                    <form method="post" action="@WorkspaceUiFormatting.SuggestionAcceptAction(WorkspaceKey, s.SuggestionId)" data-enhance="false">
+                        <AntiforgeryToken />
+                        <label>
+                            Note (optional)
+                            <input type="text" name="note" placeholder="Optional review note..." autocomplete="off" />
+                        </label>
+                        <div class="form-actions">
+                            <button type="submit" class="success-button btn-sm" disabled="@(!preview.CanApply)">
+                                Accept &amp; Apply
+                            </button>
+                        </div>
+                    </form>
+                    <form method="post" action="@WorkspaceUiFormatting.SuggestionRejectAction(WorkspaceKey, s.SuggestionId)" data-enhance="false" style="margin-top:8px;">
+                        <AntiforgeryToken />
+                        <div class="form-actions">
+                            <button type="submit" class="danger-button btn-sm">Reject</button>
+                        </div>
+                    </form>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(s.ResolutionNote) || s.ResolvedUtc.HasValue)
+            {
+                <div class="detail-meta" style="margin-top: 12px;">
+                    <span>Resolved @WorkspaceUiFormatting.DateOrDash(s.ResolvedUtc)</span>
+                    @if (!string.IsNullOrWhiteSpace(s.ResolutionNote))
+                    {
+                        <span>— @s.ResolutionNote</span>
+                    }
+                </div>
+            }
+        </aside>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string WorkspaceKey { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<KnowledgeSuggestion> Suggestions { get; set; } = [];
+    [Parameter] public string SelectedStatus { get; set; } = KnowledgeSuggestionStatuses.Pending;
+    [Parameter] public KnowledgeSuggestionPreview? SelectedPreview { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    private static string StatusPillClass(string status) => status switch
+    {
+        KnowledgeSuggestionStatuses.Accepted => "ok",
+        KnowledgeSuggestionStatuses.Pending => "warn",
+        _ => ""
+    };
+}

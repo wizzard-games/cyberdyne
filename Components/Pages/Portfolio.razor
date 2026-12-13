@@ -1,0 +1,151 @@
+@using Cyberdyne.Workspaces
+@inject WorkspaceRollupService Rollups
+
+<PageTitle>Cyberdyne — Control Center</PageTitle>
+
+<section class="hero-banner">
+    <div>
+        <p class="eyebrow">Control Center</p>
+        <h1>Workspaces, Tasks &amp; Knowledge</h1>
+        <p class="subtitle">Monitor agent tasks, TTL worktree leases, cross-session reviews, and OKF Markdown Knowledge across your local workspaces.</p>
+    </div>
+    <div class="hero-actions">
+        <a class="button" href="/workspaces">Manage Workspaces</a>
+    </div>
+</section>
+
+<div class="stack">
+    <dl class="metrics">
+        <div>
+            <dt>Workspaces</dt>
+            <dd>@_portfolio.Workspaces.Count</dd>
+        </div>
+        <div>
+            <dt>Open Tasks</dt>
+            <dd>@_portfolio.TotalOpenCount</dd>
+        </div>
+        <div>
+            <dt>In Progress</dt>
+            <dd>@_portfolio.TotalInProgressCount</dd>
+        </div>
+        <div>
+            <dt>Awaiting Review</dt>
+            <dd class="@(_portfolio.TotalAwaitingReviewCount > 0 ? "metric-value warn" : "")">@_portfolio.TotalAwaitingReviewCount</dd>
+        </div>
+        <div>
+            <dt>Active Worktrees</dt>
+            <dd>@_portfolio.TotalWorktreeCount</dd>
+        </div>
+    </dl>
+
+    @if (_portfolio.AttentionTasks.Count > 0)
+    {
+        <section class="panel">
+            <div class="panel-heading">
+                <h2>Needs Attention</h2>
+                <span class="status-pill warn">@_portfolio.AttentionTasks.Count item@(_portfolio.AttentionTasks.Count == 1 ? "" : "s")</span>
+            </div>
+            <div class="task-list">
+                @foreach (var item in _portfolio.AttentionTasks)
+                {
+                    <a class="task-list-row" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=tasks&taskId={Uri.EscapeDataString(item.Task.TaskId)}")">
+                        <span class="state-pill state-@item.Task.State">@TaskSignOffRules.FormatState(item.Task.State)</span>
+                        <div class="task-list-main">
+                            <div class="task-list-title">@item.Task.Title</div>
+                            <div class="task-list-sub">
+                                <span>@item.Workspace.Name</span>
+                                <code>@item.Task.TaskId</code>
+                                @if (item.Task.NeedsInput)
+                                {
+                                    <span class="needs-input-pill">needs input</span>
+                                }
+                                @if (item.Task.HasExpiredLease)
+                                {
+                                    <span class="status-pill danger">Lease expired</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(item.Task.Worktree?.Branch))
+                                {
+                                    <span class="branch-chip">@item.Task.Worktree.Branch</span>
+                                }
+                            </div>
+                        </div>
+                        <span class="secondary-button btn-sm">Inspect</span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+
+    <section>
+        <div class="panel-heading">
+            <h2>Workspaces</h2>
+            <a class="ghost-button btn-sm" href="/workspaces">+ New Workspace</a>
+        </div>
+
+        @if (_portfolio.Workspaces.Count == 0)
+        {
+            <div class="panel">
+                <p class="empty">No workspaces registered yet. Run <code>cyberdyne init</code> in a repository or create one from the Workspaces page.</p>
+                <div class="form-actions">
+                    <a class="button" href="/workspaces">Create your first workspace</a>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="workspace-grid">
+                @foreach (var item in _portfolio.Workspaces)
+                {
+                    var counts = item.Counts;
+                    <article class="workspace-card">
+                        <div class="workspace-card-head">
+                            <div>
+                                <a class="workspace-card-title" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}")">@item.Workspace.Name</a>
+                                <div class="workspace-card-key">@item.Workspace.Key</div>
+                            </div>
+                            @if (counts.AwaitingReviewCount > 0)
+                            {
+                                <span class="state-pill state-awaiting_review">@counts.AwaitingReviewCount review</span>
+                            }
+                            else if (counts.InProgressCount > 0)
+                            {
+                                <span class="state-pill state-in_progress">@counts.InProgressCount active</span>
+                            }
+                            else
+                            {
+                                <span class="status-pill">@counts.TotalTasks task@(counts.TotalTasks == 1 ? "" : "s")</span>
+                            }
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(item.Workspace.RootPath))
+                        {
+                            <div class="workspace-card-path" title="@item.Workspace.RootPath">@item.Workspace.RootPath</div>
+                        }
+
+                        <div class="workspace-card-stats">
+                            <span class="status-pill">@counts.OpenCount open</span>
+                            <span class="status-pill">@counts.InProgressCount in progress</span>
+                            <span class="status-pill">@counts.WorktreeCount worktree@(counts.WorktreeCount == 1 ? "" : "s")</span>
+                        </div>
+
+                        <div class="workspace-card-footer">
+                            <a class="button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=tasks")">Tasks</a>
+                            <a class="secondary-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=worktrees")">Worktrees</a>
+                            <a class="ghost-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=documents")">Knowledge</a>
+                            <a class="ghost-button btn-sm" href="@($"/workspaces/{Uri.EscapeDataString(item.Workspace.Key)}?tab=mcp")">MCP</a>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private WorkspacePortfolioRollup _portfolio = new([], [], 0, 0, 0, 0, 0, 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _portfolio = await Rollups.GetPortfolioRollupAsync();
+    }
+}

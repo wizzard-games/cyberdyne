@@ -1,0 +1,50 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+    @if (SelectedItem is not null)
+    {
+        var item = SelectedItem;
+        var task = item.Task;
+        <aside class="task-inspector" aria-label="Inbox item detail">
+            <div class="inbox-actions">
+                <a href="@CloseUrl">← Back to inbox</a>
+                <a href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, task.TaskId)">Open task ↗</a>
+            </div>
+            <div class="inbox-summary">
+                <small>@WorkspaceKey · @item.TypeLabel</small>
+                <h2>@task.Title</h2>
+                @if (item.AgentKey is not null) { <span class="muted">@item.AgentKey</span> }
+            </div>
+
+            @if (item.Request is not null)
+            {
+                <TaskInputRequestCard WorkspaceKey="@WorkspaceKey" Task="@task" Request="@item.Request" ReturnTab="@(Global ? "global-inbox" : "inbox")" />
+            }
+            else if (item.Kind == "expired")
+            {
+                <form method="post" action="@WorkspaceUiFormatting.TaskForceReleaseAction(WorkspaceKey,task.TaskId)">
+                    <AntiforgeryToken />
+                    <button class="danger-button">Release expired lease</button>
+                </form>
+            }
+            else
+            {
+                @if (TaskSignOffRules.HasDesigns(task))
+                {
+                    <TaskSignOffBanner Task="@task" />
+                    <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@task" Role="@TaskAttachmentRoles.Design" />
+                }
+                <TaskReviewSection WorkspaceKey="@WorkspaceKey" Task="@task" ReturnTab="@(Global ? "global-inbox" : "inbox")" />
+                <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@task" Role="@TaskAttachmentRoles.Evidence" />
+                <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@task" Role="@TaskAttachmentRoles.Asset" />
+            }
+        </aside>
+        <AttachmentViewer WorkspaceKey="@WorkspaceKey" Task="@task" />
+    }
+
+@code {
+    [Parameter, EditorRequired] public string WorkspaceKey {get;set;} = "";
+    [Parameter] public bool Global {get;set;}
+    [Parameter, EditorRequired] public string CloseUrl {get;set;} = "";
+    [Parameter] public WorkspaceInboxItem? SelectedItem {get;set;}
+}

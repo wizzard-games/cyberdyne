@@ -1,0 +1,240 @@
+@using Cyberdyne.Knowledge
+@using System.Text
+@inject KnowledgeMutationService Mutations
+@inject KnowledgeIndexService Index
+@inject KnowledgeDocumentContentService Content
+@inject IJSRuntime JS
+
+<div class="studio editor-pane">
+    <div class="work">
+        <main class="desk">
+            <div class="file-tabs">
+                @foreach (var id in Session.Tabs)
+                {
+                    var tab=Session.Files[id];
+                    var pinned=Session.Pins.Contains(id);
+                    var pin=(pinned?"Unpin ":"Pin ")+tab.Label;
+                    <div @key="id" class="@(Session.Active==tab?"active":"") @(pinned?"pinned":"transient")">
+                        <button title="@tab.View.Detail.RelativePath" @onclick="()=>Open.InvokeAsync(id)"><span class="mdIcon">M<Glyph Name="down" Size="10" /></span><span class="trunc">@tab.Label</span></button>
+                        <button class="tool pin" title="@pin" aria-label="@pin" aria-pressed="@pinned.ToString().ToLowerInvariant()" @onclick="()=>Pin(tab)"><Glyph Name="pin" Size="14" /></button>
+                        <button class="tool" aria-label="Close @tab.Label" @onclick="()=>Close(tab)">
+                            @if(tab.Dirty){<span class="dirty"></span>}else{<Glyph Name="close" Size="13" />}
+                        </button>
+                    </div>
+                }
+            </div>
+            @if (Session.Active is {} file)
+            {
+                var d=file.View.Detail;
+                var writable=file.Text.Length<=300000 && Mutations.TryResolveWritableTarget(Session.Workspace,d.LibraryKey,d.RelativePath,out _,out _);
+                <div class="crumb"><Glyph Name="Knowledge" Size="15" /> @d.LibraryKey <Glyph Name="right" Size="12" /><span class="trunc">@d.RelativePath</span></div>
+                <div class="bar editbar">
+                    @if(writable)
+                    {
+                        <div class="segment">
+                        @foreach(var (mode,icon) in Modes)
+                        {
+                            <button class="@(file.Mode==mode?"on":"")" aria-pressed="@((file.Mode==mode).ToString().ToLowerInvariant())" @onclick="()=>file.Mode=mode"><Glyph Name="@icon" Size="14" />@mode</button>
+                        }
+                        </div>
+                    }
+                    else { <span><Glyph Name="lock" /> Read-only</span> }
+                    <div class="tools">
+                        <button class="details-toggle" aria-expanded="@Session.Details.ToString().ToLowerInvariant()" @onclick="ToggleDetails"><Glyph Name="graph" Size="15" />Details</button>
+                        @if(writable && (file.Mode!="Preview" || file.Dirty))
+                        {
+                            <button class="save" disabled="@(Saving || !file.Dirty)" @onclick="()=>Save(file)"><Glyph Name="save" Size="15" />Save</button>
+                        }
+                    </div>
+                </div>
+                @if (Error is not null) { <div class="warning" role="alert">@Error</div> }
+                <div class="buffers" @key="file.Id">
+                    @if (file.Mode!="Preview" && writable)
+                    {
+                        <div class="codebox"><textarea maxlength="300000" disabled="@Saving" spellcheck="false" aria-label="Markdown editor" @bind="file.Text" @bind:event="oninput" @bind:after="NotifyChanged"></textarea></div>
+                    }
+                    @if (file.Mode!="Edit")
+                    {
+                        <article class="paper markdown-body">@((MarkupString)Render(file))</article>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="void"><h2>@(Session.Index?.Reason ?? "Choose a Markdown file")</h2><button data-expand>Open explorer</button></div>
+            }
+        </main>
+        @if(Session.Details && Session.Active is {} active)
+        {
+            var d=active.View.Detail;
+            var outgoing=d.OutgoingEdges.Select(e=>e.ToDocumentId);
+            var incoming=d.IncomingEdges.Select(e=>e.FromDocumentId);
+            var linked=outgoing.Concat(incoming).Distinct().Where(i=>i!=null && i!=active.Id)
+                .Select(i=>Session.Documents.FirstOrDefault(doc=>doc.Id==i)).OfType<KnowledgeDocumentSummary>().ToArray();
+            <aside class="context @(ShowDetails?"shown":"")">
+                <div class="properties">
+                    <div class="bar"><strong>File details</strong><button class="tool" aria-label="Hide details" @onclick="()=>Session.Details=false"><Glyph Name="close" /></button></div>
+                    <dl>
+                        <dt>Last edited</dt><dd>@d.ModifiedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</dd>
+                        <dt>Size</dt><dd>@Encoding.UTF8.GetByteCount(active.Text).ToString("N0") bytes</dd>
+                        <dt>Type</dt><dd>@d.Kind @d.Status</dd>
+                        <dt>Access</dt><dd>@(Session.Index?.Roots.FirstOrDefault(r=>r.Key==d.RootKey)?.Access=="readwrite"?"Editable":"Read-only")</dd>
+                    </dl>
+                </div>
+                <h3 class="connections-title">Connections</h3>
+                @if(linked.Length>0)
+                {
+                    <div class="graph">
+                        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                            @for(int i=0;i<Math.Min(4,linked.Length);i++)
+                            {
+                                <line x1="50" y1="50" x2="@Points[i].X" y2="@Points[i].Y" stroke="@Points[i].Color" stroke-width=".35" />
+                            }
+                        </svg>
+                        @for(int i=0;i<Math.Min(4,linked.Length);i++)
+                        {
+                            var doc=linked[i];
+                            var point=Points[i];
+                            <button class="orb" style="--x:@(point.X)%;--y:@(point.Y)%;--tone:@point.Color" title="@doc.RelativePath" @onclick="()=>Open.InvokeAsync(doc.Id)"><span class="planet"><Glyph Name="file" /></span><span class="trunc">@System.IO.Path.GetFileNameWithoutExtension(doc.RelativePath)</span></button>
+                        }
+                        <div class="orb home" style="--x:50%;--y:50%;--tone:#ad88ff"><span class="planet"><Glyph Name="file" /></span><span class="trunc">@System.IO.Path.GetFileNameWithoutExtension(d.RelativePath)</span></div>
+                    </div>
+                }
+                @if (active.Mode!="Edit")
+                {
+                    <section><div class="caps">Outline</div>
+                    @foreach (var heading in Headings(active))
+                    {
+                        <button data-heading="@heading"><Glyph Name="hash" Size="13" /><span class="trunc">@heading</span></button>
+                    }
+                    </section>
+                }
+                @foreach (var group in new[]{"Links","Backlinks"})
+                {
+                    var items=linked.Where(doc=>(group=="Links"?outgoing:incoming).Contains(doc.Id)).ToList();
+                    <section><div class="caps">@group · @items.Count</div>
+                        @foreach(var doc in items)
+                        {
+                            <button title="@doc.RelativePath" @onclick="()=>Open.InvokeAsync(doc.Id)"><Glyph Name="file" Size="14" /><span class="trunc">@doc.RelativePath</span></button>
+                        }
+                        @if(group=="Links")
+                        {
+                            @foreach(var link in active.View.LinkPreviews.Where(l=>!l.IsResolved)){<p class="muted">@link.Target (unresolved)</p>}
+                        }
+                    </section>
+                }
+            </aside>
+        }
+    </div>
+    <footer>
+        @if(Session.Active is {} current)
+        {
+            <span><Glyph Name="@(current.Dirty?"edit":"check")" Size="14" />@(current.Dirty?"Unsaved changes":"Saved")</span>
+            <span>@current.Text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length words</span>
+            <span class="end">Markdown</span>
+        }
+    </footer>
+    <dialog class="modal" id="new-file">
+        <h2>New Markdown file</h2>
+        <label>Library<select @bind="Library">@foreach (var root in Writable){<option value="@root.Key">@root.Key</option>}</select></label>
+        <label>Relative path<input placeholder="wiki/my-note.md" @bind="NewPath" /></label>
+        <p>Creates a new file in @Session.Workspace.Name.</p>
+        @if(CreateError is not null){<div role="alert" class="warning">@CreateError</div>}
+        <div class="actions"><button data-dismiss>Cancel</button><button class="save" disabled="@Saving" @onclick="Create">Create file</button></div>
+    </dialog>
+</div>
+@code {
+    [Parameter, EditorRequired] public ExplorerSession Session {get;set;} = default!;
+    [Parameter] public EventCallback<string> Open {get;set;}
+    [Parameter] public EventCallback Changed {get;set;}
+    private static readonly (string,string)[] Modes=[("Preview","eye"),("Split","split"),("Edit","edit")];
+    private static readonly (int X,int Y,string Color)[] Points=[(24,22,"#ff687a"),(76,22,"#79acff"),(24,75,"#50d6b0"),(76,75,"#b292ff")];
+    private IEnumerable<KnowledgeRootSummary> Writable => Session.Index?.Roots.Where(r=>r.Access=="readwrite") ?? [];
+    private string? Error, CreateError;
+    private string NewPath="", Library="";
+    private bool Saving, ShowDetails;
+    private string? PreviousId;
+    protected override void OnParametersSet()
+    {
+        if (Session.Active?.Id == PreviousId) return;
+        PreviousId=Session.Active?.Id;
+        Error=null;
+        ShowDetails=false;
+    }
+    private async Task ToggleDetails()
+    {
+        if(!ShowDetails && await JS.InvokeAsync<bool>("workspaceUI.small"))
+            ShowDetails=Session.Details=true;
+        else
+            ShowDetails=Session.Details=!Session.Details;
+    }
+    private Task NotifyChanged() => Changed.InvokeAsync();
+    private string Render(EditorFile file) => !file.Dirty ? file.View.RenderedHtml :
+        KnowledgeDocumentContentService.RenderMarkdown(file.Text,file.View.LinkPreviews,
+            id=>WorkspaceUiFormatting.DocumentUrlFor(Session.Workspace.Key,id));
+    private static IEnumerable<string> Headings(EditorFile f) =>
+        f.Text.Split('\n').Where(l=>l.StartsWith("# ")||l.StartsWith("## ")||l.StartsWith("### ")).Select(l=>l.TrimStart('#').Trim());
+
+    private async Task Pin(EditorFile file)
+    {
+        Session.Pin(file.Id);
+        if(Session.Active==file && Session.Preview==file.Id) await Open.InvokeAsync(file.Id);
+    }
+    private async Task Close(EditorFile file)
+    {
+        if(Saving)return;
+        if(file.Dirty && !await JS.InvokeAsync<bool>("confirm","Discard unsaved changes to "+file.Label+"?"))return;
+        Session.Close(file.Id);
+        await Changed.InvokeAsync();
+        if(Session.Active!=null)await Open.InvokeAsync(Session.Active.Id);
+    }
+    public async Task ShowCreate()
+    {
+        Library=Writable.First().Key;
+        NewPath="";
+        CreateError=null;
+        StateHasChanged();
+        await JS.InvokeVoidAsync("workspaceUI.show","new-file");
+    }
+    private async Task Create()
+    {
+        if (string.IsNullOrWhiteSpace(NewPath)) {CreateError="Enter a file path."; return;}
+        var path=NewPath.Trim();
+        if(!path.EndsWith(".md",StringComparison.OrdinalIgnoreCase)) path+=".md";
+        var title=System.IO.Path.GetFileNameWithoutExtension(path).Replace('-',' ');
+        await Write(Library,path,$"---\ntype: wiki\nstatus: draft\n---\n# {title}\n",null);
+    }
+    private Task Save(EditorFile file) => Write(file.View.Detail.LibraryKey,file.View.Detail.RelativePath,file.Text,file);
+    private async Task Write(string library,string path,string text,EditorFile? file)
+    {
+        if(Saving)return;
+        Saving=true;
+        Error=CreateError=null;
+        try
+        {
+            var workspace=Session.Workspace;
+            var result=await Mutations.WriteAsync(workspace,library,path,text,expectedHash:file?.View.Detail.ContentHash,createOnly:file is null);
+            if(!result.Applied) throw new InvalidOperationException(result.Error);
+            Session.Index=await Index.RebuildWorkspaceAsync(workspace);
+            var doc=Session.Documents.FirstOrDefault(d=>d.LibraryKey==library && d.RelativePath==result.RelativePath);
+            if(doc is null)throw new InvalidOperationException("Saved, but the file is missing from the index.");
+            var view=await Content.ReadAsync(workspace,doc.Id,t=>WorkspaceUiFormatting.DocumentUrlFor(workspace.Key,t));
+            if(view is null) throw new InvalidOperationException("Unable to reload saved file.");
+            if(file is not null && Session.Active!=file)
+            {
+                Session.Files[file.Id]=new EditorFile(view);
+                return;
+            }
+            if(file is null)await JS.InvokeVoidAsync("workspaceUI.dismiss","new-file");
+            if(file!=null && file.Id!=doc.Id)Session.Close(file.Id);
+            Session.Open(new EditorFile(view){Mode=file?.Mode??"Edit"});
+            await Changed.InvokeAsync();
+            if(file is null || file.Id!=doc.Id) await Open.InvokeAsync(doc.Id);
+        }
+        catch(Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or KnowledgeIndexException)
+        {
+            if(file is null)CreateError=ex.Message;else Error=ex.Message;
+        }
+        finally {Saving=false;}
+    }
+}

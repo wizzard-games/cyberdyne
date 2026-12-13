@@ -1,0 +1,113 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var assetGroups = AssetsGallery.BuildGroups(Tasks, SelectedFilter);
+}
+
+<div class="section-header">
+    <div>
+        <p class="eyebrow">Task Attachments</p>
+        <h1>Assets</h1>
+        <p>Designs, evidence and outputs that agents attached to Tasks. Open a group to go to its Task.</p>
+    </div>
+</div>
+
+<div class="assets-toolbar">
+    <div class="filter-pills" role="navigation" aria-label="Filter attachments by role">
+        @foreach (var (filter, label) in AssetsGallery.Filters)
+        {
+            <a class="filter-pill @(SelectedFilter == filter ? "active" : "")" href="@WorkspaceUiFormatting.AssetFilterUrl(WorkspaceKey, filter)">
+                @label <span class="pill-count">@AssetsGallery.Count(Tasks, filter)</span>
+            </a>
+        }
+    </div>
+    <span class="group-by">
+        Group by
+        <span class="filter-pill active">Task</span>
+        <span class="filter-pill disabled" title="Grouping by Project comes with parentTaskId (spec slice 2)">Project</span>
+    </span>
+</div>
+
+@if (assetGroups.Count == 0)
+{
+    <div class="panel">
+        <p class="empty">
+            @(string.IsNullOrEmpty(SelectedFilter)
+                ? "No attachments yet. Agents add them with task_attachment_add; you can paste one on a Task."
+                : "No attachments match this filter.")
+        </p>
+    </div>
+}
+else
+{
+    @foreach (var group in assetGroups)
+    {
+        var review = TaskSignOffRules.LastReviewEvent(group);
+        <section class="asset-group">
+            <div class="asset-group-head">
+                <div class="asset-group-title">
+                    <span class="state-pill state-@group.State">@TaskSignOffRules.FormatState(group.State)</span>
+                    <a href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, group.TaskId)">@group.Title</a>
+                    <code>@group.TaskId</code>
+                </div>
+                @if (TaskSignOffRules.HasDesigns(group))
+                {
+                    @if (group.State == TaskLeaseStates.AwaitingReview)
+                    {
+                        <a class="status-pill warn" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, group.TaskId)">Waiting for sign-off</a>
+                    }
+                    else if (group.State is TaskLeaseStates.Approved or TaskLeaseStates.Completed)
+                    {
+                        <span class="signed">Signed off @(review is null ? "" : $"{WorkspaceUiFormatting.ShortDate(review.CreatedAt)} by {review.ActorId}")</span>
+                    }
+                    else if (group.State == TaskLeaseStates.ChangesRequested)
+                    {
+                        <span class="status-pill danger">Changes requested</span>
+                    }
+                }
+            </div>
+            <div class="asset-grid">
+                @foreach (var attachment in TaskAttachmentRoles.All
+                    .SelectMany(role => group.Attachments.Where(a => a.Role == role))
+                    .Where(a => AssetsGallery.Matches(group, a, SelectedFilter)))
+                {
+                    var url = WorkspaceUiFormatting.TaskAttachmentUrl(WorkspaceKey, attachment);
+                    <figure class="asset-card">
+                        <a href="@url" target="_blank" rel="noopener" title="Open @attachment.FileName">
+                            @if (attachment.IsImage)
+                            {
+                                <img src="@url" alt="@attachment.FileName" loading="lazy" />
+                            }
+                            else
+                            {
+                                <span class="attachment-file-icon">@WorkspaceUiFormatting.AttachmentExtension(attachment.FileName)</span>
+                            }
+                        </a>
+                        <figcaption>
+                            <div class="asset-card-row">
+                                <span class="asset-file" title="@attachment.FileName">@attachment.FileName</span>
+                                <span class="role-chip @attachment.Role">@attachment.Role</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(attachment.Description))
+                            {
+                                <span class="muted">@attachment.Description</span>
+                            }
+                        </figcaption>
+                    </figure>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentTask> Tasks { get; set; } = [];
+
+    [Parameter]
+    public string SelectedFilter { get; set; } = "";
+}

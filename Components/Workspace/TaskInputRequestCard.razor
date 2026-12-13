@@ -1,0 +1,121 @@
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+
+@{
+    var referencedAttachments = Request.AttachmentIds
+        .Select(id => Task.Attachments.FirstOrDefault(a => a.AttachmentId == id))
+        .Where(a => a is not null)
+        .Cast<TaskAttachment>()
+        .ToList();
+}
+
+<div class="request-card">
+    <div class="request-card-head">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="needs-input-pill">needs input</span>
+            @if (Request.HumanOnly)
+            {
+                <span class="status-pill warn">human only</span>
+            }
+            <code>@Request.RequestId</code>
+        </div>
+        <span class="muted" style="font-size:0.74rem;">@WorkspaceUiFormatting.ShortDate(Request.CreatedAt)</span>
+    </div>
+
+    <div class="request-prompt">@Request.Prompt</div>
+
+    @if (referencedAttachments.Count > 0)
+    {
+        <div class="design-grid">
+            @foreach (var attachment in referencedAttachments)
+            {
+                var url = WorkspaceUiFormatting.TaskAttachmentUrl(WorkspaceKey, attachment);
+                <figure class="design-card">
+                    @if (attachment.IsImage)
+                    {
+                        <a class="attachment-thumb" href="@url" target="_blank" rel="noopener" data-viewer-open="@TaskSignOffRules.ViewerIndex(Task, attachment)" title="Open in viewer">
+                            <img src="@url" alt="@attachment.FileName" loading="lazy" />
+                        </a>
+                    }
+                    <figcaption>
+                        <a class="attachment-name" href="@url" target="_blank" rel="noopener">@attachment.FileName</a>
+                        @if (!string.IsNullOrWhiteSpace(attachment.Description))
+                        {
+                            <span class="attachment-judge">@attachment.Description</span>
+                        }
+                    </figcaption>
+                </figure>
+            }
+        </div>
+    }
+
+    <form method="post" action="@WorkspaceUiFormatting.TaskRequestAnswerAction(WorkspaceKey, Task.TaskId, Request.RequestId)" data-enhance="false" class="stack" style="gap: 12px;">
+        <AntiforgeryToken />
+        <input type="hidden" name="actorId" value="ui" />
+        <input type="hidden" name="returnTab" value="@ReturnTab" />
+
+        @foreach (var field in Request.Fields)
+        {
+            var fieldName = $"field_{field.Key}";
+            <div class="request-field">
+                <div class="request-field-label">
+                    <span>@field.Label</span>
+                    @if (field.Required)
+                    {
+                        <span class="req-star" title="Required">*</span>
+                    }
+                    <span class="tool-chip">@field.Kind</span>
+                </div>
+
+                @if (field.Kind == TaskInputFieldKinds.Choice)
+                {
+                    <div class="choice-group">
+                        @foreach (var option in field.Options)
+                        {
+                            <label class="choice-pill">
+                                <input type="radio" name="@fieldName" value="@option" required="@field.Required" />
+                                <span>@option</span>
+                            </label>
+                        }
+                    </div>
+                }
+                else if (field.Kind == TaskInputFieldKinds.Bool)
+                {
+                    <div class="choice-group">
+                        <label class="choice-pill">
+                            <input type="radio" name="@fieldName" value="true" required="@field.Required" />
+                            <span>Yes</span>
+                        </label>
+                        <label class="choice-pill">
+                            <input type="radio" name="@fieldName" value="false" required="@field.Required" />
+                            <span>No</span>
+                        </label>
+                    </div>
+                }
+                else
+                {
+                    <textarea name="@fieldName" rows="@(field.Kind == TaskInputFieldKinds.Comments ? 3 : 2)" required="@field.Required"
+                              placeholder="@(field.Kind == TaskInputFieldKinds.Comments ? "Add image/file comments..." : "Enter your answer...")"></textarea>
+                }
+            </div>
+        }
+
+        <div class="form-actions" style="margin-top:2px;">
+            <button type="submit" class="btn-sm">Submit Answer</button>
+        </div>
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string WorkspaceKey { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public TaskInputRequest Request { get; set; } = default!;
+
+    [Parameter]
+    public string ReturnTab { get; set; } = "tasks";
+}

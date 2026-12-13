@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);MCPEXP003;MCPEXP005</NoWarn>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <UseAppHost>true</UseAppHost>
+    <ApplicationIcon>wwwroot\favicon.ico</ApplicationIcon>
+
+    <!-- `dotnet pack` produces the `cyberdyne` .NET tool. The same binary serves the web app,
+         the Streamable HTTP MCP server, and the init CLI. Web SDK projects disable packaging by
+         default, so IsPackable is opted back in here. These properties affect pack only, not build/run. -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>cyberdyne</ToolCommandName>
+    <PackageId>Cyberdyne.Tool</PackageId>
+    <IsPackable>true</IsPackable>
+    <Version>0.1.0</Version>
+    <Description>Cyberdyne - local MCP workspace boundary and onboarding CLI for AI coding agents.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.1.3" />
+    <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.8" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Tasks" Version="2.4.1" />
+    <!-- Microsoft.Data.Sqlite 10.0.8 pulls SQLitePCLRaw 2.1.11, whose bundled SQLite has CVE-2025-6965
+         (GHSA-2m69-gcr7-jv3q, fixed after 2.1.11). Drop this pin once Microsoft.Data.Sqlite brings 2.1.12+. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.4.1" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.4.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Cyberdyne.Tests\**\*.cs" />
+    <Content Remove="Cyberdyne.Tests\**\*" />
+    <None Remove="Cyberdyne.Tests\**\*" />
+  </ItemGroup>
+
+  <!-- Microsoft.NET.Sdk.Web globs **/*.cs recursively. Keep one-off scratch/probe
+       dirs (e.g. _mcpprobe/) and temp build/SDK output trees out of this project's
+       compilation so a stray top-level-statements file can't break the build (CS8802). -->
+  <ItemGroup>
+    <Compile Remove="_*/**/*.cs;.tmpbuild*/**/*.cs;.tmpsdk*/**/*.cs;McpApps/**/*.cs" />
+    <Content Remove="_*/**/*;.tmpbuild*/**/*;.tmpsdk*/**/*;McpApps/**/*" />
+    <None Remove="_*/**/*;.tmpbuild*/**/*;.tmpsdk*/**/*;McpApps/node_modules/**/*" />
+    <EmbeddedResource Include="McpApps\dist\*.html" />
+    <EmbeddedResource Include="wwwroot\favicon.ico" />
+  </ItemGroup>
+
+</Project>
