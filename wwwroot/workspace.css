@@ -567,3 +567,39 @@ input{width:100%}
 .signal .task-inspector{min-width:0;background:var(--panel);border-color:var(--line)}
 .signal .task-inspector form{padding:12px}
 .signal .task-inspector h2{overflow-wrap:anywhere}
+/* Ideas board (wiki/specs/idea-flow.md) */
+.ideas .idea-lede{margin:-6px 0 14px;color:var(--sub);font-size:13px}
+.ideas .idea-capture{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;margin:4px 0 10px}
+.ideas .idea-capture input,.ideas .idea-capture textarea{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:11px 14px;font-size:15px}
+.ideas .idea-capture textarea{grid-column:1/-1;font-size:14px;resize:vertical}
+.ideas .idea-capture button{border:1px solid var(--line);border-radius:10px;padding:0 14px;font-size:13px}
+.ideas .idea-capture button.primary{border-color:transparent;font-weight:600}
+.ideas .idea-capture button:disabled{opacity:.45;cursor:default}
+.ideas .idea-note{margin:0 0 14px;color:var(--sub);font-size:13px;overflow-wrap:anywhere}
+.ideas .idea-note.bad{color:var(--accent)}
+.ideas .idea-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start;margin-top:8px}
+@media(max-width:1100px){.ideas .idea-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ideas .idea-board{grid-template-columns:minmax(0,1fr)}}
+.ideas .idea-col{display:grid;gap:8px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel),transparent 40%)}
+.ideas .idea-col h2{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--sub)}
+.ideas .idea-col h2 small{color:var(--dim);font-weight:500}
+.ideas .idea-col[data-stage=choosing] h2{color:#ffbf69}
+.ideas .idea-col .hint{margin:-4px 0 2px;color:var(--dim);font-size:12px}
+.ideas .idea-card{display:grid;gap:6px;padding:11px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:9px;background:var(--panel)}
+.ideas .idea-card.agent{border-left-color:#82baff}
+.ideas .idea-card .title{color:var(--ink);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.ideas .idea-card .title:hover{color:var(--accent)}
+.ideas .idea-card p{margin:0;color:var(--sub);font-size:13px}
+.ideas .idea-card .meta{display:flex;flex-wrap:wrap;gap:4px 8px;color:var(--dim);font-size:12px}
+.ideas .idea-card .tag{padding:0 6px;border-radius:6px;background:var(--hover)}
+.ideas .idea-card.agent .who{color:#82baff}
+.ideas .idea-card .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.ideas .idea-card .acts button{padding:3px 9px;border:1px solid var(--line);border-radius:7px;font-size:12px}
+.ideas .idea-card .acts button.primary{border-color:transparent;font-weight:600}
+.ideas .idea-done{margin-top:22px;color:var(--sub)}
+.ideas .idea-done summary{cursor:pointer;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.ideas .idea-done .row{display:grid;grid-template-columns:80px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.ideas .idea-done .row a{color:var(--ink);text-decoration:none}
+.ideas .idea-done .row button{padding:2px 8px;border:1px solid var(--line);border-radius:7px;font-size:12px}
+.ideas .idea-done .stage{color:var(--dim)}
+.ideas .idea-done .stage[data-stage=promoted]{color:var(--mint,#60d4ba)}

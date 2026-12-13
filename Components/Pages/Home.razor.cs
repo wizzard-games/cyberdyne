@@ -28,11 +28,14 @@ public partial class Home
     private bool Compact, DirectoryPage;
     private bool Inbox => Tab == "inbox";
     private bool Knowledge => Tab is "documents" or "knowledge";
+    private bool Ideas => Tab == "ideas";
+    private string IdeasLink => WorkspaceLink("ideas");
     private string SwitchTab => Knowledge ? "documents" : Current is null ? "inbox" : Tab;
     private string InboxLink => ReturnUrl ?? (Current is null ? "/" : WorkspaceUiFormatting.TabUrl(Current.Key,"inbox"));
-    private string KnowledgeLink => (Current?.Key ?? Selected?.Workspace.Key ?? (Preferred.Length > 0 ? Preferred : Last)
+    private string KnowledgeLink => WorkspaceLink("documents");
+    private string WorkspaceLink(string tab) => (Current?.Key ?? Selected?.Workspace.Key ?? (Preferred.Length > 0 ? Preferred : Last)
         ?? PortfolioData?.Workspaces.FirstOrDefault()?.Workspace.Key) is { } key
-        ? WorkspaceUiFormatting.TabUrl(key,"documents") : "/workspaces";
+        ? WorkspaceUiFormatting.TabUrl(key,tab) : "/workspaces";
     private string Search
     {
         get => Knowledge ? Session?.Search ?? "" : MailSearch;

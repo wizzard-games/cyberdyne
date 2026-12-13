@@ -1,0 +1,185 @@
+@using Cyberdyne.Knowledge
+@using Cyberdyne.Storage
+@inject IdeaService Ideas
+@inject IJSRuntime JS
+
+<main class="canvas ideas">
+    <h1 class="inbox-title">Ideas</h1>
+    <p class="idea-lede">Capture now. Pick one up when you want to shape it.</p>
+
+    <form class="idea-capture" @onsubmit="Capture" @onsubmit:preventDefault>
+        <input aria-label="New idea" placeholder="Capture an idea and press Enter" @bind="Draft" @bind:event="oninput" />
+        <button type="button" class="notes-toggle" aria-expanded="@ShowNotes" title="Add notes" @onclick="() => ShowNotes = !ShowNotes">@(ShowNotes ? "No notes" : "+ Notes")</button>
+        <button class="primary" type="submit" disabled="@(Busy || string.IsNullOrWhiteSpace(Draft))"><Glyph Name="Idea" Size="15" />Capture</button>
+        @if (ShowNotes)
+        {
+            <textarea rows="4" aria-label="Idea notes" placeholder="Optional notes: context, links, the file that made you think of it." @bind="Notes"></textarea>
+        }
+    </form>
+    @if (Message is not null)
+    {
+        <p class="idea-note @(MessageIsError ? "bad" : "")" role="status">@Message</p>
+    }
+
+    <div class="idea-board">
+        @foreach (var stage in Columns)
+        {
+            var cards = Visible.Where(i => i.Stage == stage).ToList();
+            <section class="idea-col" data-stage="@stage" aria-label="@Label(stage)">
+                <h2>@Label(stage)<small>@cards.Count</small></h2>
+                <p class="hint">@Hint(stage)</p>
+                @foreach (var idea in cards)
+                {
+                    <article class="idea-card @(idea.FromAgent ? "agent" : "")">
+                        <a class="title" href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, idea.ConceptId)">@idea.Title</a>
+                        @if (idea.Description.Length > 0)
+                        {
+                            <p>@idea.Description</p>
+                        }
+                        <div class="meta">
+                            <span class="who" title="@(idea.FromAgent ? "Captured by an agent" : "Captured by you")">@(idea.FromAgent ? "agent" : "you")@(idea.FromAgent && idea.CapturedBy.Length > 0 ? $" · {idea.CapturedBy}" : "")</span>
+                            <time>@idea.CapturedOn</time>
+                            @foreach (var tag in idea.Tags)
+                            {
+                                <span class="tag">@tag</span>
+                            }
+                        </div>
+                        <div class="acts">
+                            @switch (stage)
+                            {
+                                case IdeaStages.Raw:
+                                    <button class="primary" title="Copy a prompt that starts shaping in a Claude session" @onclick="() => PickUp(idea)">@(Copied == idea.ConceptId ? "Prompt copied" : "Pick up")</button>
+                                    <button @onclick="() => Move(idea, IdeaStages.Parked)">Park</button>
+                                    <button @onclick="() => Move(idea, IdeaStages.Dropped)">Drop</button>
+                                    break;
+                                case IdeaStages.Shaping:
+                                case IdeaStages.Choosing:
+                                    <button title="Copy the pick-up prompt again" @onclick="() => PickUp(idea)">@(Copied == idea.ConceptId ? "Prompt copied" : "Copy prompt")</button>
+                                    <button @onclick="() => Move(idea, IdeaStages.Parked)">Park</button>
+                                    break;
+                                case IdeaStages.Parked:
+                                    <button @onclick="() => Move(idea, IdeaStages.Raw)">Restore</button>
+                                    <button @onclick="() => Move(idea, IdeaStages.Dropped)">Drop</button>
+                                    break;
+                            }
+                        </div>
+                    </article>
+                }
+            </section>
+        }
+    </div>
+
+    @{ var done = Visible.Where(i => IdeaStages.IsClosed(i.Stage)).ToList(); }
+    @if (done.Count > 0)
+    {
+        <details class="idea-done">
+            <summary>Done <small>@done.Count</small></summary>
+            @foreach (var idea in done)
+            {
+                <div class="row">
+                    <span class="stage" data-stage="@idea.Stage">@idea.Stage</span>
+                    <a href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, idea.ConceptId)">@idea.Title</a>
+                    <time>@idea.CapturedOn</time>
+                    @if (idea.Stage == IdeaStages.Dropped)
+                    {
+                        <button @onclick="() => Move(idea, IdeaStages.Raw)">Restore</button>
+                    }
+                </div>
+            }
+        </details>
+    }
+</main>
+
+@code {
+    [Parameter, EditorRequired] public WorkspaceRecord Workspace { get; set; } = default!;
+    [Parameter] public string Search { get; set; } = "";
+
+    private static readonly string[] Columns = [IdeaStages.Raw, IdeaStages.Shaping, IdeaStages.Choosing, IdeaStages.Parked];
+    private IReadOnlyList<IdeaCard> All = [];
+    private string Draft = "", Notes = "";
+    private string? Message, Copied;
+    private bool MessageIsError, Busy, ShowNotes;
+
+    private IEnumerable<IdeaCard> Visible => string.IsNullOrWhiteSpace(Search)
+        ? All
+        : All.Where(i => $"{i.Title} {i.Description} {string.Join(' ', i.Tags)}".Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private string? LoadedKey;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Search changes on each key press; only a new workspace needs a reload.
+        if (LoadedKey != Workspace.Key)
+        {
+            LoadedKey = Workspace.Key;
+            await Load();
+        }
+    }
+
+    private async Task Load() => All = await Ideas.ListAsync(Workspace);
+
+    private static string Label(string stage) => stage switch
+    {
+        IdeaStages.Raw => "Captured",
+        IdeaStages.Shaping => "Shaping",
+        IdeaStages.Choosing => "Your call",
+        IdeaStages.Parked => "Parked",
+        _ => stage
+    };
+
+    private static string Hint(string stage) => stage switch
+    {
+        IdeaStages.Raw => "Nobody has looked yet.",
+        IdeaStages.Shaping => "A session grills and researches.",
+        IdeaStages.Choosing => "Options wait for you in the Inbox.",
+        IdeaStages.Parked => "Kept, not now.",
+        _ => ""
+    };
+
+    private async Task Capture()
+    {
+        if (Busy || string.IsNullOrWhiteSpace(Draft))
+        {
+            return;
+        }
+
+        Busy = true;
+        var result = await Ideas.CaptureAsync(Workspace, $"{Draft.Trim()}\n{Notes}", Environment.UserName);
+        Busy = false;
+        Show(result.Applied ? $"Captured to {result.RelativePath}." : result.Error, !result.Applied);
+        if (result.Applied)
+        {
+            Draft = Notes = "";
+            ShowNotes = false;
+            await Load();
+        }
+    }
+
+    private async Task Move(IdeaCard idea, string stage)
+    {
+        var result = await Ideas.SetStageAsync(Workspace, idea, stage);
+        Show(result.Applied ? $"{idea.Title}: {Label(stage).ToLowerInvariant()}." : result.Error, !result.Applied);
+        await Load();
+    }
+
+    private async Task PickUp(IdeaCard idea)
+    {
+        var prompt = $"Pick up idea {idea.LibraryKey}:{idea.RelativePath} (\"{idea.Title}\") with the idea-flow skill.";
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", prompt);
+            Copied = idea.ConceptId;
+            Show("Prompt copied. Paste it into a Claude session.", false);
+        }
+        catch (JSException)
+        {
+            Show(prompt, false);
+        }
+    }
+
+    private void Show(string? message, bool error)
+    {
+        Message = message;
+        MessageIsError = error;
+    }
+}

@@ -12,7 +12,7 @@
 @inject KnowledgeDocumentContentService Content
 @inject IJSRuntime JS
 
-<PageTitle>@(Knowledge ? "Knowledge" : Inbox ? "Inbox" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
@@ -52,6 +52,7 @@
         <nav aria-label="Main">
             <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
+            <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
         </nav>
         <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
         @if (Knowledge && Session is not null)
@@ -74,6 +75,10 @@
                 </div>
             </section>
             <a class="local" href="/workspaces" title="Manage workspaces"><i class="dot"></i>Manage workspaces</a></div>
+        }
+        else if (Ideas)
+        {
+            <div class="rail mailbox"><section>@SearchBox</section>@Tools</div>
         }
         else
         {
@@ -131,6 +136,10 @@
                 </div>
             </main>
         }
+        else if (Ideas && Current is not null)
+        {
+            <IdeasBoard Workspace="@Current" Search="@MailSearch" />
+        }
         else if (Knowledge && Session is not null)
         {
             <KnowledgeDesk @ref="Desk" @key="Session" Session="Session" Open="GoFile" Deleted="AfterDelete" Changed="StateHasChanged" />
@@ -159,7 +168,7 @@
 }
 
 @code {
-    private RenderFragment SearchBox => @<label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Knowledge ? "Find files by name or path" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>;
+    private RenderFragment SearchBox => @<label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Knowledge ? "Find files by name or path" : Ideas ? "Filter ideas" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>;
     private RenderFragment Tools => @<section class="tool-links">
         @if (Current is not null)
         {

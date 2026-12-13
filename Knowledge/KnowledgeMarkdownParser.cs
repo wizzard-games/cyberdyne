@@ -759,6 +759,21 @@ public sealed partial class KnowledgeMarkdownParser
                 relativePath,
                 "okf"));
         }
+
+        var stage = frontMatter.GetScalar("stage");
+        if (string.Equals(kind, "idea", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(stage)
+            && !IdeaStages.IsValid(stage))
+        {
+            diagnostics.Add(Diagnostic(
+                "IDEA_STAGE_INVALID",
+                "error",
+                $"Idea stage '{stage}' is not one of: {string.Join(", ", IdeaStages.All)}.",
+                root,
+                relativePath,
+                "idea",
+                "See wiki/specs/idea-flow.md for the stages."));
+        }
     }
 
     private static void AddLinkDiagnostic(
