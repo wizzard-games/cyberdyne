@@ -110,8 +110,8 @@ public static class CliHost
             TrayCommandOptions.DetachConsoleIfWindows();
         }
 
-        var webArgs = TrayWebArgsPlanner.PlanWebArgs(
-            options,
+        var webArgs = WebArgsPlanner.PlanWebArgs(
+            options.ForwardedArgs,
             endpoint,
             Environment.GetEnvironmentVariable("ASPNETCORE_URLS"));
 

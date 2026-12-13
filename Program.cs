@@ -34,11 +34,13 @@ if (TrayCommandOptions.IsTrayCommand(args))
 var disableTray = args.Contains("--no-tray", StringComparer.OrdinalIgnoreCase)
     || string.Equals(Environment.GetEnvironmentVariable("CYBERDYNE_NO_TRAY"), "1", StringComparison.OrdinalIgnoreCase);
 
+var defaultEndpointOptions = CyberdyneEndpointOptions.FromEnvironment();
+
 await RunWebAsync(
-    args,
+    WebArgsPlanner.PlanWebArgs(args, defaultEndpointOptions, Environment.GetEnvironmentVariable("ASPNETCORE_URLS")),
     enableTray: !disableTray && OperatingSystem.IsWindows(),
     storageOptions: CyberdyneStorageOptions.FromEnvironment(),
-    endpointOptions: CyberdyneEndpointOptions.FromEnvironment());
+    endpointOptions: defaultEndpointOptions);
 
 static async Task RunWebAsync(
     string[] args,

@@ -324,27 +324,38 @@ public sealed class WorkspaceUiModelsTests
     }
 
     [Fact]
-    public void TrayWebArgsPlanner_AddsUrlsOnlyWhenNotConfigured()
+    public void WebArgsPlanner_AddsUrlsOnlyWhenNotConfigured()
     {
         var endpoints = new CyberdyneEndpointOptions("https://localhost:9003");
 
-        var defaultArgs = TrayWebArgsPlanner.PlanWebArgs(
-            TrayCommandOptions.Parse(["tray"]),
+        var defaultArgs = WebArgsPlanner.PlanWebArgs(
+            TrayCommandOptions.Parse(["tray"]).ForwardedArgs,
             endpoints,
             aspNetCoreUrls: null);
         Assert.Equal<string>(["--urls", "https://localhost:9003"], defaultArgs);
 
-        var withEnvVar = TrayWebArgsPlanner.PlanWebArgs(
-            TrayCommandOptions.Parse(["tray"]),
+        var withEnvVar = WebArgsPlanner.PlanWebArgs(
+            TrayCommandOptions.Parse(["tray"]).ForwardedArgs,
             endpoints,
             aspNetCoreUrls: "https://localhost:5001");
         Assert.Empty(withEnvVar);
 
-        var withExplicitArg = TrayWebArgsPlanner.PlanWebArgs(
-            TrayCommandOptions.Parse(["tray", "--urls=https://localhost:7777"]),
+        var withExplicitArg = WebArgsPlanner.PlanWebArgs(
+            TrayCommandOptions.Parse(["tray", "--urls=https://localhost:7777"]).ForwardedArgs,
             endpoints,
             aspNetCoreUrls: null);
         Assert.Equal<string>(["--urls=https://localhost:7777"], withExplicitArg);
+    }
+
+    [Fact]
+    public void WebArgsPlanner_UsesDefaultBaseUrlForBareRun()
+    {
+        var webArgs = WebArgsPlanner.PlanWebArgs(
+            ["--no-tray"],
+            new CyberdyneEndpointOptions(null),
+            aspNetCoreUrls: null);
+
+        Assert.Equal<string>(["--no-tray", "--urls", CyberdyneEndpointOptions.DefaultBaseUrl], webArgs);
     }
 
     [Fact]
