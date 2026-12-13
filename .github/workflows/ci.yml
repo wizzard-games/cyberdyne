@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+      - release
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore Cyberdyne.Tests/Cyberdyne.Tests.csproj
+
+      - name: Build
+        run: dotnet build Cyberdyne.Tests/Cyberdyne.Tests.csproj --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test Cyberdyne.Tests/Cyberdyne.Tests.csproj --configuration Release --no-build --verbosity normal
+
+      - name: Pack NuGet tool
+        run: dotnet pack Cyberdyne.csproj --configuration Release --output ./artifacts
+
+  mcp-apps:
+    name: Build McpApps
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: McpApps/package-lock.json
+
+      - name: Install dependencies
+        working-directory: McpApps
+        run: npm ci
+
+      - name: Build bundle
+        working-directory: McpApps
+        run: npm run build
