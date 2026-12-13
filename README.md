@@ -8,9 +8,8 @@ Cyberdyne runs as a single local app combining a Streamable HTTP MCP server, a C
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```powershell
-# Install as a global .NET tool
-dotnet pack Cyberdyne.csproj -c Release -o ./nupkg
-dotnet tool install --global --add-source ./nupkg Cyberdyne.Tool
+# Install as a global .NET tool from NuGet
+dotnet tool install --global WizzardGames.Cyberdyne --prerelease
 
 # Start the local web UI + MCP server (http://localhost:9003)
 cyberdyne

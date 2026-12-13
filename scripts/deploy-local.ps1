@@ -3,7 +3,7 @@
 Tests, packs, installs/updates the global `cyberdyne` .NET tool from a local folder, and restarts the main tray instance.
 
 .DESCRIPTION
-Promotes the current repo state into the globally installed `Cyberdyne.Tool` (%USERPROFILE%\.dotnet\tools\cyberdyne.exe)
+Promotes the current repo state into the globally installed `WizzardGames.Cyberdyne` (%USERPROFILE%\.dotnet\tools\cyberdyne.exe)
 so the main always-on MCP + tray server runs outside `bin/Debug` and never locks repo build outputs.
 Uses an isolated local NuGet.config so corporate NuGet package source mapping does not block installation.
 #>
@@ -46,12 +46,12 @@ try {
     New-Item -ItemType Directory -Force -Path $feedDir | Out-Null
 
     # Keep only the most recent local packages so the feed stays tidy.
-    Get-ChildItem -Path $feedDir -Filter 'Cyberdyne.Tool.*.nupkg' -ErrorAction SilentlyContinue |
+    Get-ChildItem -Path $feedDir -Filter 'WizzardGames.Cyberdyne.*.nupkg' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending |
         Select-Object -Skip 2 |
         Remove-Item -Force -ErrorAction SilentlyContinue
 
-    Write-Host "==> Packing Cyberdyne.Tool ($version) to $feedDir..." -ForegroundColor Cyan
+    Write-Host "==> Packing WizzardGames.Cyberdyne ($version) to $feedDir..." -ForegroundColor Cyan
     dotnet pack Cyberdyne.csproj -c Release -o $feedDir -p:Version=$version
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet pack failed (exit code $LASTEXITCODE)."
@@ -78,15 +78,15 @@ try {
         Start-Sleep -Milliseconds 600
     }
 
-    Write-Host "==> Installing/updating global tool Cyberdyne.Tool ($version)..." -ForegroundColor Cyan
+    Write-Host "==> Installing/updating global tool WizzardGames.Cyberdyne ($version)..." -ForegroundColor Cyan
     $installedList = dotnet tool list -g
     $alreadyInstalled = ($installedList | Select-String -Pattern '^\s*cyberdyne\.tool\s' -Quiet)
 
     if ($alreadyInstalled) {
-        dotnet tool update -g Cyberdyne.Tool --configfile $nugetConfig --version $version
+        dotnet tool update -g WizzardGames.Cyberdyne --configfile $nugetConfig --version $version
     }
     else {
-        dotnet tool install -g Cyberdyne.Tool --configfile $nugetConfig --version $version
+        dotnet tool install -g WizzardGames.Cyberdyne --configfile $nugetConfig --version $version
     }
 
     if ($LASTEXITCODE -ne 0) {
@@ -94,7 +94,7 @@ try {
     }
 
     if ($NoStart) {
-        Write-Host "Deployed Cyberdyne.Tool $version (not started due to -NoStart)." -ForegroundColor Green
+        Write-Host "Deployed WizzardGames.Cyberdyne $version (not started due to -NoStart)." -ForegroundColor Green
         return
     }
 

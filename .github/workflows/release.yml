@@ -1,0 +1,87 @@
+name: Release to NuGet
+
+on:
+  push:
+    branches:
+      - release
+  workflow_dispatch:
+
+concurrency:
+  group: nuget-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # Required for NuGet Trusted Publishing (OIDC)
+      contents: write   # Required to create Git tags and GitHub Releases
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Read version from Cyberdyne.csproj
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(dotnet msbuild Cyberdyne.csproj -nologo -getProperty:Version | tr -d '\r\n')
+          PACKAGE_ID=$(dotnet msbuild Cyberdyne.csproj -nologo -getProperty:PackageId | tr -d '\r\n')
+          IS_PRERELEASE=false
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE=true
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "package_id=$PACKAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Releasing $PACKAGE_ID $VERSION (prerelease=$IS_PRERELEASE)"
+
+      - name: Run tests
+        run: dotnet test Cyberdyne.Tests/Cyberdyne.Tests.csproj --configuration Release
+
+      - name: Pack NuGet tool
+        run: dotnet pack Cyberdyne.csproj --configuration Release --output ./artifacts
+
+      - name: NuGet Login (OIDC Trusted Publishing)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push package to NuGet.org
+        run: |
+          dotnet nuget push ./artifacts/*.nupkg \
+            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PACKAGE_ID: ${{ steps.meta.outputs.package_id }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        shell: bash
+        run: |
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists; skipping."
+            exit 0
+          fi
+
+          EXTRA_ARGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+
+          gh release create "$TAG" ./artifacts/*.nupkg \
+            --title "${PACKAGE_ID} ${VERSION}" \
+            --generate-notes \
+            "${EXTRA_ARGS[@]}"

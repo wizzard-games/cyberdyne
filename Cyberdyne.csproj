@@ -14,12 +14,31 @@
          default, so IsPackable is opted back in here. These properties affect pack only, not build/run. -->
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>cyberdyne</ToolCommandName>
-    <PackageId>Cyberdyne.Tool</PackageId>
+    <PackageId>WizzardGames.Cyberdyne</PackageId>
     <IsPackable>true</IsPackable>
-    <Version>0.1.0</Version>
-    <Description>Cyberdyne - local MCP workspace boundary and onboarding CLI for AI coding agents.</Description>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Version>0.0.1-prerelease</Version>
+    <Authors>Wizzard Games</Authors>
+    <Company>Wizzard Games</Company>
+    <Copyright>Copyright (c) 2026 Wizzard Games</Copyright>
+    <Description>Cyberdyne - local MCP workspace boundary, live Blazor web UI, and onboarding CLI for AI coding agents (Claude, Codex, and Antigravity).</Description>
+    <PackageTags>mcp;ai;agents;claude;codex;antigravity;cli;dotnet-tool;blazor</PackageTags>
+    <PackageProjectUrl>https://github.com/wizzard-games/cyberdyne</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/wizzard-games/cyberdyne</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+
+    <!-- Source Link & deterministic builds (built into .NET 8+ SDK) -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="Assets\icon.png" Pack="true" PackagePath="" />
+    <Content Update=".mcp.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" Pack="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Markdig" Version="1.1.3" />
