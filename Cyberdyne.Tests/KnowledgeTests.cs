@@ -536,6 +536,91 @@ public sealed class KnowledgeTests
     }
 
     [Fact]
+    public async Task QuerySchema_ExposesPropertiesTagsReferencesAndSearch()
+    {
+        using var temp = TestDataRoot.Create();
+        var sourceRoot = temp.CreateKnowledgeRoot();
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "tasks"));
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "tags"));
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "wiki"));
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "views"));
+        File.WriteAllText(Path.Combine(sourceRoot, "tags", "frontend.md"), "---\ntype: tag\ntitle: frontend\n---\n# frontend\n");
+        File.WriteAllText(Path.Combine(sourceRoot, "tags", "css.md"), "---\ntype: tag\ntitle: css\ncyberdyne_parent: frontend\n---\n# css\n");
+        File.WriteAllText(Path.Combine(sourceRoot, "wiki", "spec.md"), "---\ntype: spec\ntitle: Spec\n---\n# Spec\n");
+        File.WriteAllText(Path.Combine(sourceRoot, "tasks", "oauth.md"),
+            """
+            ---
+            type: task
+            title: Add OAuth
+            state: in_progress
+            labels: [alpha, beta]
+            tags: [css]
+            spec: /wiki/spec.md
+            ---
+            # Add OAuth
+
+            The zebra crossing.
+            """);
+        File.WriteAllText(Path.Combine(sourceRoot, "views", "board.md"),
+            """
+            ---
+            type: view
+            title: Board
+            cyberdyne_resource: cyberdyne://views/board
+            cyberdyne_view: sqlite
+            cyberdyne_query: |
+              select c.concept as document_id, null as block_id, 'none' as selector, c.title, c.path,
+                (select value from properties p where p.concept = c.concept and p.name = 'state') as state,
+                (select value from properties p where p.concept = c.concept and p.name = 'labels' and p.ordinal = 1) as second_label,
+                (select tag || '<' || parent_tag from tags t where t.concept = c.concept) as tag,
+                (select count(*) from links l where l.from_concept = c.concept and l.kind = 'references' and l.label = 'spec' and l.resolved) as refs,
+                (select count(*) from search s where s.text match 'zebra' and s.concept = c.concept) as hits,
+                (select count(*) from claims) + (select count(*) from comments) + (select count(*) from asks) as local
+              from concepts c
+              where c.type = 'task'
+            cyberdyne_row: "ROW {{title}} state={{state}} label={{second_label}} tag={{tag}} refs={{refs}} hits={{hits}} local={{local}} path={{path}}"
+            ---
+            # Board
+            """);
+        var store = temp.CreateStore();
+        var workspace = await store.CreateWorkspaceAsync("Knowledge Project", "knowledge-project", sourceRoot);
+        var knowledgeIndex = temp.CreateKnowledgeIndex();
+        var renderer = new KnowledgeQueryViewRenderer(knowledgeIndex);
+
+        var summary = await knowledgeIndex.RebuildWorkspaceAsync(workspace);
+        var rendered = await renderer.RenderByResourceAsync(workspace, "cyberdyne://views/board");
+
+        Assert.DoesNotContain(summary.DiagnosticPreview, diagnostic => diagnostic.Code == "VIEW_RAW_TABLE");
+        Assert.Contains("ROW Add OAuth state=in_progress label=beta tag=css<frontend refs=1 hits=1 local=0", rendered, StringComparison.Ordinal);
+        Assert.Contains("tasks/oauth.md", rendered, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task QueryView_OnRawIndexTable_GetsWarning()
+    {
+        using var temp = TestDataRoot.Create();
+        var sourceRoot = temp.CreateKnowledgeRoot();
+        File.WriteAllText(Path.Combine(sourceRoot, "raw.md"),
+            """
+            ---
+            type: view
+            title: Raw
+            cyberdyne_view: sqlite
+            cyberdyne_query: select id as document_id from documents
+            ---
+            # Raw
+            """);
+        var store = temp.CreateStore();
+        var workspace = await store.CreateWorkspaceAsync("Knowledge Project", "knowledge-project", sourceRoot);
+
+        var summary = await temp.CreateKnowledgeIndex().RebuildWorkspaceAsync(workspace);
+
+        var diagnostic = Assert.Single(summary.DiagnosticPreview, diagnostic => diagnostic.Code == "VIEW_RAW_TABLE");
+        Assert.Equal("warning", diagnostic.Severity);
+        Assert.Contains("'documents'", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task QuerySnapshotView_RendersFromFrontMatter()
     {
         using var temp = TestDataRoot.Create();

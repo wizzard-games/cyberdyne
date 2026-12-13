@@ -35,6 +35,9 @@ public sealed class FrontMatter
 
     public IReadOnlyDictionary<string, string> Scalars => _scalars;
 
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Lists =>
+        _lists.ToDictionary(item => item.Key, item => (IReadOnlyList<string>)item.Value, StringComparer.OrdinalIgnoreCase);
+
     public string? GetScalar(string key) =>
         _scalars.TryGetValue(key, out var value) ? value : null;
 

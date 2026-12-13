@@ -110,6 +110,9 @@ public sealed partial class KnowledgeMarkdownParser
             edges.Add(new KnowledgeEdge(id, source, null, "summarizes", "frontmatter", null, 1));
         }
 
+        edges.AddRange(ExtractFrontMatterReferences(id, frontMatter));
+        AddQueryViewDiagnostics(sourceRoot, relativePath, queryView, diagnostics);
+
         if (queryView is not null)
         {
             foreach (var source in queryView.Sources)
@@ -154,9 +157,61 @@ public sealed partial class KnowledgeMarkdownParser
             SourcePath = relativePath,
             SourceHash = contentHash,
             Aliases = aliases,
-            Tags = tags
+            Tags = tags,
+            ListMetadata = frontMatter.Lists
         };
     }
+
+    /// <summary>
+    /// A front-matter value that is a bundle-absolute concept path (<c>spec: /wiki/specs/x.md</c>)
+    /// becomes a <c>references</c> edge labelled with its key, so queries can follow it.
+    /// </summary>
+    private static IEnumerable<KnowledgeEdge> ExtractFrontMatterReferences(string documentId, FrontMatter frontMatter)
+    {
+        var values = frontMatter.Scalars
+            .Select(item => (item.Key, item.Value))
+            .Concat(frontMatter.Lists
+                .Where(item => !string.Equals(item.Key, "sources", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(item => item.Value.Select(value => (item.Key, value))));
+        foreach (var (key, value) in values)
+        {
+            var target = value.Trim();
+            if (IsConceptPath(target))
+            {
+                yield return new KnowledgeEdge(documentId, target, null, "references", "frontmatter", key, 1);
+            }
+        }
+    }
+
+    private static bool IsConceptPath(string value) =>
+        value.StartsWith('/')
+        && !value.Contains(' ', StringComparison.Ordinal)
+        && value.Split('#', 2)[0].EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+
+    private static void AddQueryViewDiagnostics(
+        ResolvedKnowledgeRoot root,
+        string relativePath,
+        KnowledgeQueryViewManifest? queryView,
+        List<KnowledgeDiagnostic> diagnostics)
+    {
+        var match = queryView?.Query is { } query ? RawIndexTableRegex().Match(query) : Match.Empty;
+        if (match.Success)
+        {
+            diagnostics.Add(Diagnostic(
+                "VIEW_RAW_TABLE",
+                "warning",
+                $"The view query reads the internal index table '{match.Value}'. Internal tables can change in any release.",
+                root,
+                relativePath,
+                "view",
+                "Query the query schema instead: concepts, properties, links, tags, search, claims, comments, asks."));
+        }
+    }
+
+    [GeneratedRegex(
+        @"\b(documents|document_metadata|document_aliases|document_properties|document_tags|edges|search_index|libraries|query_views|query_view_sources|diagnostics)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RawIndexTableRegex();
 
     private static IReadOnlyList<string> ExtractTags(FrontMatter frontMatter)
     {

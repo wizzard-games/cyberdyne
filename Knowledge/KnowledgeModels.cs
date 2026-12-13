@@ -40,6 +40,10 @@ public sealed record KnowledgeDocument(
     /// <c>topics</c> (legacy alias) front-matter lists, trimmed and de-duplicated.
     /// </summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>The list-valued front-matter keys, one value per item, in file order.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> ListMetadata { get; init; } =
+        new Dictionary<string, IReadOnlyList<string>>();
 }
 
 public sealed record KnowledgeEdge(

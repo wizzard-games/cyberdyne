@@ -57,6 +57,15 @@ internal sealed class KnowledgeIndexStore
             foreach (var item in document.Metadata)
             {
                 await InsertDocumentMetadataAsync(connection, transaction, document.Id, item.Key, item.Value, cancellationToken);
+                await InsertDocumentPropertyAsync(connection, transaction, document.Id, item.Key, item.Value, 0, cancellationToken);
+            }
+
+            foreach (var item in document.ListMetadata)
+            {
+                for (var ordinal = 0; ordinal < item.Value.Count; ordinal++)
+                {
+                    await InsertDocumentPropertyAsync(connection, transaction, document.Id, item.Key, item.Value[ordinal], ordinal, cancellationToken);
+                }
             }
 
             await InsertSearchTextAsync(connection, transaction, document, cancellationToken);
@@ -70,6 +79,18 @@ internal sealed class KnowledgeIndexStore
             {
                 await InsertQueryViewAsync(connection, transaction, document, cancellationToken);
             }
+        }
+
+        foreach (var (documentId, tag, parentTag) in TagRows(KnowledgeTagGraph.Build(documents, KnowledgeTagSort.Name).Roots))
+        {
+            await ExecuteAsync(
+                connection,
+                "insert or ignore into document_tags (document_id, tag, parent_tag) values ($document_id, $tag, $parent_tag);",
+                cancellationToken,
+                transaction,
+                ("$document_id", documentId),
+                ("$tag", tag),
+                ("$parent_tag", parentTag));
         }
 
         foreach (var diagnostic in diagnostics)
@@ -588,6 +609,32 @@ internal sealed class KnowledgeIndexStore
             ("$key", key),
             ("$value", value));
 
+    private static IEnumerable<(string DocumentId, string Tag, string? ParentTag)> TagRows(IReadOnlyList<KnowledgeTagNode> nodes) =>
+        nodes.SelectMany(node => node.Tag.Items
+            .Select(item => (item.DocumentId, node.Tag.Key, node.Tag.ParentKey))
+            .Concat(TagRows(node.Children)));
+
+    private static Task InsertDocumentPropertyAsync(
+        SqliteConnection connection,
+        System.Data.Common.DbTransaction transaction,
+        string documentId,
+        string name,
+        string value,
+        int ordinal,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync(
+            connection,
+            """
+            insert or replace into document_properties (document_id, name, ordinal, value)
+            values ($document_id, $name, $ordinal, $value);
+            """,
+            cancellationToken,
+            transaction,
+            ("$document_id", documentId),
+            ("$name", name),
+            ("$ordinal", ordinal),
+            ("$value", value));
+
     private static Task InsertEdgeAsync(
         SqliteConnection connection,
         System.Data.Common.DbTransaction transaction,
@@ -715,7 +762,17 @@ internal sealed class KnowledgeIndexStore
 
     private const string ResetSchemaSql =
         """
+        drop view if exists concepts;
+        drop view if exists properties;
+        drop view if exists links;
+        drop view if exists tags;
+        drop view if exists search;
+        drop view if exists claims;
+        drop view if exists comments;
+        drop view if exists asks;
         drop table if exists search_index;
+        drop table if exists document_tags;
+        drop table if exists document_properties;
         drop table if exists query_view_sources;
         drop table if exists query_views;
         drop table if exists edges;
@@ -797,10 +854,26 @@ internal sealed class KnowledgeIndexStore
             primary key (query_view_document_id, ordinal)
         );
 
-        create table search_index (
-            document_id text primary key,
-            text text not null
+        create table document_properties (
+            document_id text not null,
+            name text not null,
+            ordinal integer not null,
+            value text not null,
+            primary key (document_id, name, ordinal)
         );
+
+        create index document_properties_name_value on document_properties(name, value);
+
+        create table document_tags (
+            document_id text not null,
+            tag text not null,
+            parent_tag text,
+            primary key (document_id, tag)
+        );
+
+        create index document_tags_tag on document_tags(tag);
+
+        create virtual table search_index using fts5(document_id unindexed, text);
 
         create table diagnostics (
             id integer primary key,
@@ -822,5 +895,38 @@ internal sealed class KnowledgeIndexStore
 
         create index diagnostics_severity_path on diagnostics(severity, root_key, path);
         create index diagnostics_code on diagnostics(code);
+
+        -- The query schema: the stable, public surface for view queries. The tables above are
+        -- internal and can change in any release; these views keep their names and columns.
+        create view concepts as
+        select d.id as concept, d.library_key as library, d.virtual_path as path, d.kind as type, d.title,
+               (select m.value from document_metadata m where m.document_id = d.id and m.key = 'description') as description,
+               d.status, d.modified_utc as modified
+        from documents d;
+
+        create view properties as
+        select document_id as concept, name, value, ordinal from document_properties;
+
+        create view links as
+        select from_document_id as from_concept, to_document_id as to_concept, target, kind, label,
+               to_document_id is not null as resolved
+        from edges;
+
+        create view tags as
+        select document_id as concept, tag, parent_tag from document_tags;
+
+        create view search as
+        select document_id as concept, text from search_index;
+
+        -- Local memory is not built yet. These stay empty, so queries that use them still run.
+        create view claims as
+        select null as concept, null as holder, null as claimed_at, null as basis_hash, 0 as conflicted where 0;
+
+        create view comments as
+        select null as concept, null as author, null as body, null as created where 0;
+
+        create view asks as
+        select null as concept, null as ask_id, null as prompt, 0 as human_only, null as state,
+               null as answered_by, null as answered_at where 0;
         """;
 }
