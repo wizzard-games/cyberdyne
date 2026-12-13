@@ -1,0 +1,94 @@
+@using Cyberdyne.Mcp
+@inject ResourceChangeNotifier Changes
+@implements IDisposable
+
+<div class="wave" aria-hidden="true">
+    <img src="/signal.svg" alt="" />
+    @if (pulsing)
+    {
+        <svg class="@(incoming ? "arrival" : "activity")" viewBox="0 0 920 160" preserveAspectRatio="none" fill="none"
+             stroke="@(incoming ? "#ff899a" : "#81ebd3")" stroke-linecap="round">
+            <g class="signal-pulse" stroke-dasharray="42 1000">
+                <use href="@PathId" stroke-width="9" stroke-opacity=".12" />
+                <use href="@PathId" stroke-width="2.3" />
+            </g>
+            @if (incoming)
+            {
+                <circle class="signal-echo" cx="410" cy="88" r="6" style="animation-delay:1.36s" />
+                <circle class="signal-echo" cx="710" cy="90" r="6" style="animation-delay:2.51s" />
+            }
+            else
+            {
+                <circle class="signal-echo" cx="640" cy="68" r="6" style="animation-delay:1.9s" />
+            }
+        </svg>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<string> WorkspaceKeys { get; set; } = [];
+    private readonly Dictionary<string, ResourceChangeSubscription> subscriptions = new();
+    private readonly CancellationTokenSource lifetime = new();
+    private bool incoming, pulsing, coolingDown;
+    private bool? pending;
+    private string PathId => incoming ? "/signal.svg#lead" : "/signal.svg#harmonic";
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        var keys = WorkspaceKeys.ToHashSet();
+        foreach (var key in subscriptions.Keys.Except(keys).ToArray())
+        {
+            subscriptions[key].Dispose();
+            subscriptions.Remove(key);
+        }
+        foreach (var key in keys.Except(subscriptions.Keys))
+        {
+            var subscription = Changes.Subscribe(key, [ResourceChangeNotifier.TasksBoardUri]);
+            subscriptions.Add(key, subscription);
+            _ = ListenAsync(key, subscription, lifetime.Token);
+        }
+    }
+
+    private async Task ListenAsync(string key, ResourceChangeSubscription subscription, CancellationToken token)
+    {
+        try
+        {
+            await foreach (var change in subscription.Reader.ReadAllAsync(token))
+            {
+                if (token.IsCancellationRequested || subscriptions.GetValueOrDefault(key) != subscription) return;
+                // Collapse bursts across workspaces, giving new tasks priority over updates.
+                pending = pending == true || change.TaskCreated;
+                if (!coolingDown) _ = PulseAsync(token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task PulseAsync(CancellationToken token)
+    {
+        coolingDown = true;
+        try
+        {
+            while (pending is bool created)
+            {
+                pending = null;
+                incoming = created;
+                pulsing = true;
+                StateHasChanged();
+                await Task.Delay(TimeSpan.FromSeconds(3.6), token);
+                pulsing = false;
+                StateHasChanged();
+                await Task.Delay(TimeSpan.FromSeconds(2.4), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { coolingDown = false; }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        foreach (var subscription in subscriptions.Values) subscription.Dispose();
+        lifetime.Dispose();
+    }
+}

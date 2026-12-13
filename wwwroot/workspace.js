@@ -24,14 +24,92 @@ window.workspaceUI = (() => {
         if (button.hasAttribute("data-dismiss")) button.closest("dialog").close();
         if (button.closest("[popover]")) button.closest("[popover]").hidePopover();
         if (phone.matches && button.matches("a,.tree [data-file],.recent-items button")) setSidebar(true);
-        if (button.dataset.heading) {
-            const heading = [...document.querySelectorAll(".paper :is(h1,h2,h3)")].find(h => h.textContent.trim() === button.dataset.heading);
-            heading?.scrollIntoView({block:"start"});
+        if (button.hasAttribute("data-copy")) copyFileValue(button);
+    });
+
+    let copyTimer;
+    async function copyFileValue(button) {
+        const status = document.getElementById("copy-status");
+        try {
+            await navigator.clipboard.writeText(button.dataset.copy);
+            status.textContent = "Copied";
+        } catch {
+            status.textContent = "Clipboard unavailable";
         }
-    });
-    document.addEventListener("input", e => {
-        if(e.target.matches(".knowledge-shell .find input")) setSidebar(false);
-    });
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => status.textContent = "", 2400);
+    }
+
+    function revealCurrent(list) {
+        const item = list?.querySelector("[aria-current]");
+        if (item && list.clientHeight && list.scrollHeight > list.clientHeight)
+            list.scrollTop = item.offsetTop - list.clientHeight / 2;
+    }
+
+    document.addEventListener("toggle", event => {
+        if (event.newState !== "open") return;
+        const panel = event.target;
+        if (panel.matches(".desk-popup")) {
+            const trigger = document.querySelector(`[popovertarget="${panel.id}"]`).getBoundingClientRect();
+            panel.style.left = Math.max(8, trigger.right - panel.offsetWidth) + "px";
+            panel.style.top = Math.max(8, Math.min(trigger.bottom + 5, innerHeight - panel.offsetHeight - 8)) + "px";
+        }
+        revealCurrent(panel.querySelector(".outline-list"));
+    }, true);
+
+    function syncOutline() {
+        const paper = document.querySelector(".desk .paper");
+        if (!paper) return;
+        const lists = [...document.querySelectorAll(".editor-pane .outline-list")];
+        // Blazor can rerender the surrounding shell without replacing the preview.
+        const previous = paper.outline;
+        if (previous && previous.first === paper.firstElementChild && previous.lists.length === lists.length &&
+            lists.every((list, i) => list === previous.lists[i])) return;
+        paper.outline = {first: paper.firstElementChild, lists};
+        const headings = [...paper.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+        let current = -1;
+        function update(selected) {
+            const bottom = paper.scrollTop > 0 && paper.scrollHeight - paper.scrollTop <= paper.clientHeight + 1;
+            const index = selected ?? (bottom ? headings.length - 1 :
+                Math.max(0, headings.findLastIndex(h => h.offsetTop <= paper.scrollTop + 40)));
+            if (current === index) return;
+            current = index;
+            for (const list of lists) {
+                list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+                const item = list.children[index];
+                if (!item) continue;
+                item.ariaCurrent = "location";
+                revealCurrent(list);
+            }
+        }
+        for (const list of lists) {
+            list.replaceChildren();
+            if (!headings.length) list.textContent = "No headings";
+            for (const [index, h] of headings.entries()) {
+                const button = document.createElement("button");
+                const label = h.cloneNode(true);
+                label.querySelectorAll(".link-popover").forEach(node => node.remove());
+                button.title = button.textContent = label.textContent.trim() || "Untitled";
+                button.style.paddingLeft = (8 + (Number(h.tagName[1])-1)*12) + "px";
+                button.onclick = () => {
+                    paper.scrollTop = h.offsetTop - 16;
+                    update(index);
+                    selectedTop = paper.scrollTop;
+                    if (matchMedia("(max-width:1120px)").matches)
+                        list.closest(".context")?.querySelector(".properties button").click();
+                };
+                list.append(button);
+            }
+        }
+        let selectedTop;
+        paper.onscroll = () => {
+            if (paper.scrollTop === selectedTop) return;
+            selectedTop = undefined;
+            update();
+        };
+        update();
+    }
+
     document.addEventListener("keydown", event => {
         if (!shell() || document.querySelector("dialog[open]")) return;
         const command = event.ctrlKey || event.metaKey;
@@ -40,7 +118,12 @@ window.workspaceUI = (() => {
         } else if (command && event.key.toLowerCase() === "s" && shell().matches(".knowledge-shell")) {
             event.preventDefault(); document.querySelector(".editbar .save")?.click();
         } else if (event.key === "/" && !event.target.closest("input,textarea,select,[contenteditable]")) {
-            event.preventDefault(); document.querySelector(".find input")?.focus();
+            const input = document.querySelector(".find input");
+            if (input) {
+                event.preventDefault();
+                setSidebar(false);
+                input.focus();
+            }
         } else if (event.key === "Escape" && phone.matches) setSidebar(true);
     });
     document.addEventListener("pointerdown", e => {
@@ -51,6 +134,7 @@ window.workspaceUI = (() => {
         grip.onlostpointercapture = () => grip.onpointermove = null;
     });
     return {
+        syncOutline,
         small: () => matchMedia("(max-width:1120px)").matches,
         load: () => [localStorage.getItem("cyberdyne.spacing") || "",localStorage.getItem("cyberdyne.home") || ""],
         save: (density,key) => {

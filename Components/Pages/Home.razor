@@ -56,11 +56,12 @@
         <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
         @if (Knowledge && Session is not null)
         {
-            <ExplorerTree Session="Session" Open="GoFile" Create="ShowCreate" />
+            <ExplorerTree SearchBox="SearchBox" Session="Session" Open="GoFile" Create="ShowCreate" />
         }
         else if (Inbox)
         {
             <div class="rail mailbox"><section>
+                @SearchBox
                 <div class="caps">Inbox folders</div>
                 <div class="mail-folders">
                 @foreach (var (key,label,icon,color) in Folders)
@@ -92,10 +93,7 @@
                     <div popover id="workspace-tools">@Tools</div>
                 }
             </div>
-            @if (Inbox || Knowledge)
-            {
-                <label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Knowledge ? "Find files by name or path" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>
-            }
+            <SignalWave @key="Current?.Key" WorkspaceKeys="PortfolioData.Workspaces.Select(w => w.Workspace.Key).Where(k => Current is null || k == Current.Key)" />
         </header>
         @if (Problem is not null)
         {
@@ -104,7 +102,7 @@
         else if (Inbox)
         {
             <main class="canvas">
-                <header class="hero"><img class="wave" src="/signal.svg" alt="" /><h1>@(Filter == "" ? "Inbox" : Folders.First(x=>x.Key==Filter).Label)</h1></header>
+                <h1 class="inbox-title">@(Filter == "" ? "Inbox" : Folders.First(x=>x.Key==Filter).Label)</h1>
                 <div class="mail-body @(Selected is null ? "" : "reading")">
                     <section class="messages">
                         @if (Visible.Count == 0)
@@ -135,7 +133,7 @@
         }
         else if (Knowledge && Session is not null)
         {
-            <KnowledgeDesk @ref="Desk" @key="Session" Session="Session" Open="GoFile" Changed="StateHasChanged" />
+            <KnowledgeDesk @ref="Desk" @key="Session" Session="Session" Open="GoFile" Deleted="AfterDelete" Changed="StateHasChanged" />
         }
         else
         {
@@ -161,6 +159,7 @@
 }
 
 @code {
+    private RenderFragment SearchBox => @<label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Knowledge ? "Find files by name or path" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>;
     private RenderFragment Tools => @<section class="tool-links">
         @if (Current is not null)
         {

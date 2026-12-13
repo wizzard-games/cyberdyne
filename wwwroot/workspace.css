@@ -115,7 +115,7 @@ option{background:var(--panel);color:var(--ink)}
 @media(pointer:coarse){.studio .file-tabs .tool{width:30px;height:32px}}
 .file-tabs .tool:hover .dirty{width:10px;height:10px;clip-path:polygon(12% 0,50% 38%,88% 0,100% 12%,62% 50%,100% 88%,88% 100%,50% 62%,12% 100%,0 88%,38% 50%,0 12%)}
 .crumb{display:flex;align-items:center;gap:6px;padding:11px 18px 0;color:var(--dim);font-size:12px;min-width:0}
-.crumb span:last-child{color:var(--sub)}
+.crumb .trunc{color:var(--sub)}
 .editbar{padding:10px 16px 13px;gap:9px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .segment{border-radius:7px;background:var(--base);border:1px solid var(--line);display:flex;padding:2px;gap:2px}
 .studio .segment button{gap:5px;padding:5px 10px;font-size:12px;line-height:18px;border-radius:5px}
@@ -151,10 +151,28 @@ option{background:var(--panel);color:var(--ink)}
 .orb:hover .planet{transform:scale(1.12)}
 .orb .planet svg{width:15px;height:15px}
 .orb.home .planet{width:41px}
-.context section{border-top:1px solid var(--line);padding:14px 12px}
-.context section .caps{margin:0 6px 8px}
-.studio .context section button{display:flex;width:100%;font-size:12px;gap:9px;padding:7px 6px;border-radius:5px}
-.context section svg{color:var(--dim)}
+.context details{border-top:1px solid var(--line);padding:0 12px 10px}
+.context details:not([open]){padding-bottom:0}
+.context summary{cursor:pointer;padding:12px 5px;color:var(--sub)}
+.context summary:hover{color:var(--ink)}
+.context details svg{color:var(--dim)}
+.studio .context details button:not(.orb),.studio .desk-popup button{display:flex;width:100%;font-size:12px;gap:9px;padding:7px 6px;border-radius:5px}
+.studio .desk-popup{margin:0;position:fixed;inset:auto;max-height:calc(100dvh - 16px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;color:var(--sub);box-shadow:0 12px 36px #0006}
+.studio .desk-popup button{padding:8px 12px}
+.studio .desk-popup .delete-file{color:var(--accent)}
+.studio .desk-popup button:disabled{opacity:.45;cursor:default}
+.studio .file-actions{margin-left:auto;padding:0 8px;font-weight:700;font-size:16px;border-radius:5px}
+.studio .outline-list{position:relative;max-height:34dvh;overflow:auto;color:var(--dim);font-size:12px}
+.studio .outline-list button{display:block!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--sub)}
+.studio .outline-list button[aria-current]{background:var(--soft);color:var(--ink);box-shadow:inset 3px 0 var(--accent)}
+#floating-outline{width:min(310px,85vw)}
+#floating-outline .caps{padding:6px 9px}
+#floating-outline .outline-list{max-height:50dvh}
+#copy-status:empty{display:none}
+.shell-side .files .find{margin:14px 12px 0;flex:none}
+.shell-side .mailbox .find{margin:0 0 16px}
+.slim .mailbox .find{display:none}
+
 .studio footer{border-top:1px solid var(--line);background:var(--base);padding:0 15px;display:flex;align-items:center;gap:18px;color:var(--dim);font-size:12px}
 .studio footer span{display:inline-flex;gap:8px;align-items:center}
 .studio footer .end{margin-left:auto}
@@ -225,10 +243,34 @@ option{background:var(--panel);color:var(--ink)}
 .mailbox .mail-folders a{padding-inline:7px;gap:7px}
 }
 .mailbox .ws svg{width:15px;height:15px}
-.mail-main{min-width:0;background:radial-gradient(ellipse 68% 360px at 82% -40px,#ff536610,transparent 70%),radial-gradient(ellipse 42% 260px at 96% 24px,#60d4ba0a,transparent 68%),var(--bg)}
+.mail-main{
+  min-width:0;
+  background:
+    radial-gradient(ellipse 46% 48vh at 69% 0,#ff53661c,transparent 80%),
+    radial-gradient(ellipse 34% 62vh at 100% 12vh,#53dbc415,transparent 80%),
+    radial-gradient(ellipse 64% 74vh at 0 85vh,#807bff12,transparent 85%),
+    linear-gradient(145deg,#101118,var(--bg) 54%,#0d1219);
+}
+.mail-main .studio.editor-pane{background:color-mix(in srgb,var(--bg) 58%,transparent)}
+.wave img,.wave svg{position:absolute;inset:0;width:100%;height:100%}
+.wave svg{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .wave svg{opacity:1}
+  .signal-pulse{animation:signal-trace 3.5s linear both}
+  .signal-echo{transform-box:fill-box;transform-origin:center;animation:signal-ring 1s ease-out both}
+}
+@keyframes signal-trace{
+  from{stroke-dashoffset:0;opacity:0}
+  23%,74%{opacity:.88}
+  to{stroke-dashoffset:-1000;opacity:0}
+}
+@keyframes signal-ring{
+  from{opacity:.72;transform:scale(.7)}
+  to{opacity:0;transform:scale(2.5)}
+}
 .mail-main .top{gap:16px}
 .mail-main .top .tools{display:flex;align-items:center;gap:14px}
-.mail-main .hero{min-height:116px}
+.mail-main .hero{min-height:clamp(116px,7vw,184px)}
 .mail-main .wave{width:68%;opacity:.94;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 20%,#000 94%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 20%,#000 94%,transparent 100%)}
 .mail-body.reading{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,38%);gap:28px;align-items:start}
 .messages{container-type:inline-size}
@@ -259,7 +301,7 @@ a.message.chosen{background:var(--soft);box-shadow:inset 2px 0 var(--accent)}
 .mail-main .hero h1{font-size:26px}
 .mail-main .message{padding-inline:6px}
 }
-.studio .details-toggle{border:1px solid var(--line);border-radius:7px;gap:7px;padding:7px 10px;color:var(--ink);font-size:12px}
+.studio [popovertarget="floating-outline"],.studio .details-toggle{border:1px solid var(--line);border-radius:7px;gap:7px;padding:7px 10px;color:var(--ink);font-size:12px}
 .studio .details-toggle[aria-expanded=true]{background:var(--control)}
 .studio .details-toggle{margin-right:5px}
 .studio .files{background:var(--base);container-type:inline-size}
@@ -285,9 +327,9 @@ a.message.chosen{background:var(--soft);box-shadow:inset 2px 0 var(--accent)}
 .recent-items small,.recent-items time{font-size:11px}
 .recent-items small{display:block;margin-top:1px}
 .properties .bar{height:46px;padding:0 13px 0 16px}
-.properties dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;padding:0 16px 16px;font-size:12px;margin:0}
-.properties dt{color:var(--dim)}
-.properties dd{color:var(--sub);margin:0;overflow-wrap:anywhere;text-align:right}
+.context details dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;padding:0 16px 16px;font-size:12px;margin:0}
+.context details dt{color:var(--dim)}
+.context details dd{color:var(--sub);margin:0;overflow-wrap:anywhere;text-align:right}
 .connections-title{border-top:1px solid var(--line);padding:13px 16px 3px}
 .studio .context{width:clamp(258px,22vw,345px)}
 .studio .graph{height:185px}
@@ -366,6 +408,7 @@ a.message.chosen{background:var(--soft);box-shadow:inset 2px 0 var(--accent)}
 }
 @media(max-width:760px){
 .mail-shell{--brand-height:53px;--top-height:50px}
+.mail-main{min-height:calc(100dvh - var(--brand-height))}
 .shell-side{position:static;height:var(--brand-height);display:flex;flex-direction:row;align-items:center;justify-content:space-between;border:0;border-bottom:1px solid var(--line);padding:0 3%;gap:6px}
 .shell-side nav{display:flex;padding:0;border:0;gap:3px}
 .shell-side nav a{padding:7px;font-size:12px;gap:6px}

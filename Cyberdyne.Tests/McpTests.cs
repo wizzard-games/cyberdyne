@@ -428,13 +428,16 @@ public sealed class McpTests
         using var temp = TestDataRoot.Create();
         var notifier = new ResourceChangeNotifier();
         var tasks = new TaskLeaseStore(new CyberdyneStorageOptions(temp.Root), TimeProvider.System, notifier);
+        using var board = notifier.Subscribe("cyberdyne", [ResourceChangeNotifier.TasksBoardUri]);
         var task = await tasks.CreateTaskAsync("cyberdyne", "Push test", "");
+        Assert.True(board.Reader.TryRead(out var created) && created.TaskCreated);
         var detailUri = ResourceChangeNotifier.TaskUri(task.TaskId);
 
         using var sub = notifier.Subscribe("cyberdyne", [detailUri, ResourceChangeNotifier.TasksBoardUri]);
         using var otherWorkspaceSub = notifier.Subscribe("other", [detailUri, ResourceChangeNotifier.TasksBoardUri]);
 
         var claimed = await tasks.ClaimTaskAsync("cyberdyne", task.TaskId, "agent-1");
+        Assert.True(board.Reader.TryRead(out var updated) && !updated.TaskCreated);
         Assert.Equal(new ResourceChange(detailUri), await sub.Reader.ReadAsync());
         Assert.Equal(new ResourceChange(ResourceChangeNotifier.TasksBoardUri), await sub.Reader.ReadAsync());
         Assert.False(otherWorkspaceSub.Reader.TryRead(out _));

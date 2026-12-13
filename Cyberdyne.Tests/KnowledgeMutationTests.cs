@@ -47,6 +47,20 @@ public sealed class KnowledgeMutationTests
     }
 
     [Fact]
+    public async Task DeleteRequiresCurrentContentWhenHashProvided()
+    {
+        using var temp = TestDataRoot.Create();
+        var workspace = await temp.CreateStore().CreateWorkspaceAsync("Example", "example", temp.CreateKnowledgeRoot());
+        var mutations = new KnowledgeMutationService(temp.CreateKnowledgeIndex());
+        const string path = "wiki/delete.md";
+        var first = await mutations.WriteAsync(workspace, "workspace", path, ValidDoc);
+        var second = await mutations.WriteAsync(workspace, "workspace", path, ValidDoc + "\nNew edit.");
+        Assert.True(first.Applied && second.Applied);
+        Assert.False((await mutations.DeleteAsync(workspace, "workspace", path, expectedHash: first.ContentHash)).Applied);
+        Assert.True((await mutations.DeleteAsync(workspace, "workspace", path, expectedHash: second.ContentHash)).Applied);
+    }
+
+    [Fact]
     public void PatchEngine_BuildDiffProducesHunksForModifyCreateAndDelete()
     {
         var modified = ValidDoc.Replace("First paragraph.", "Updated paragraph.", StringComparison.Ordinal);

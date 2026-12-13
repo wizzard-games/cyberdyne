@@ -18,7 +18,10 @@ public sealed record KnowledgeMutationResult(
     string? ContentHash = null,
     bool Created = false,
     string? Error = null,
-    KnowledgeValidationResult? Validation = null);
+    KnowledgeValidationResult? Validation = null)
+{
+    internal KnowledgeIndexSummary? UpdatedIndex { get; init; }
+}
 
 public sealed class KnowledgeMutationService
 {
@@ -242,7 +245,8 @@ public sealed class KnowledgeMutationService
         WorkspaceRecord workspace,
         string libraryKey,
         string relativePath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? expectedHash = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
 
@@ -261,16 +265,23 @@ public sealed class KnowledgeMutationService
                 Error: $"Document '{target.Root.LibraryKey}:{target.RelativePath}' does not exist.");
         }
 
+        if (expectedHash is not null &&
+            KnowledgeHasher.HashText(await File.ReadAllTextAsync(target.FullPath, cancellationToken)) != expectedHash)
+        {
+            return new KnowledgeMutationResult(false, libraryKey, relativePath,
+                Error: "The file changed on disk. Reopen it before deleting.");
+        }
+
         var skillFilesBefore = CaptureSkillFiles(target);
         File.Delete(target.FullPath);
-        await _knowledgeIndex.RebuildWorkspaceAsync(workspace, cancellationToken);
+        var updatedIndex = await _knowledgeIndex.RebuildWorkspaceAsync(workspace, cancellationToken);
         PublishSkillChanges(workspace, target, skillFilesBefore);
 
         return new KnowledgeMutationResult(
             Applied: true,
             LibraryKey: target.Root.LibraryKey,
             RelativePath: target.RelativePath,
-            ConceptId: target.ConceptId);
+            ConceptId: target.ConceptId) { UpdatedIndex = updatedIndex };
     }
 
     private IReadOnlyDictionary<string, string>? CaptureSkillFiles(ResolvedWritableKnowledgeTarget target) =>

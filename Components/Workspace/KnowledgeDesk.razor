@@ -26,8 +26,18 @@
             @if (Session.Active is {} file)
             {
                 var d=file.View.Detail;
-                var writable=file.Text.Length<=300000 && Mutations.TryResolveWritableTarget(Session.Workspace,d.LibraryKey,d.RelativePath,out _,out _);
-                <div class="crumb"><Glyph Name="Knowledge" Size="15" /> @d.LibraryKey <Glyph Name="right" Size="12" /><span class="trunc">@d.RelativePath</span></div>
+                var canDelete=Mutations.TryResolveWritableTarget(Session.Workspace,d.LibraryKey,d.RelativePath,out _,out _);
+                var writable=canDelete && file.Text.Length<=300000;
+                var location=Location(d);
+                <div class="crumb"><Glyph Name="Knowledge" Size="15" /> @d.LibraryKey <Glyph Name="right" Size="12" /><span class="trunc">@d.RelativePath</span>
+                    <button class="file-actions" popovertarget="file-actions" title="File actions" aria-label="File actions">&hellip;</button>
+                    <div popover id="file-actions" class="desk-popup" @key="file">
+                        <button data-copy="@System.IO.Path.GetFileName(d.RelativePath)">Copy name</button>
+                        <button data-copy="@location" disabled="@(location is null)" title="@location">Copy location</button>
+                        <button disabled="@(location is null || !OperatingSystem.IsWindows())" @onclick="()=>Reveal(d)">Open in Explorer</button>
+                        <button class="delete-file" disabled="@(!canDelete || Saving)" @onclick="()=>Delete(file)">Delete</button>
+                    </div>
+                </div>
                 <div class="bar editbar">
                     @if(writable)
                     {
@@ -40,6 +50,11 @@
                     }
                     else { <span><Glyph Name="lock" /> Read-only</span> }
                     <div class="tools">
+                        @if(file.Mode!="Edit")
+                        {
+                            <button popovertarget="floating-outline"><Glyph Name="hash" Size="14" />Outline</button>
+                            <div popover id="floating-outline" class="desk-popup"><div class="caps">Outline</div><div class="outline-list"></div></div>
+                        }
                         <button class="details-toggle" aria-expanded="@Session.Details.ToString().ToLowerInvariant()" @onclick="ToggleDetails"><Glyph Name="graph" Size="15" />Details</button>
                         @if(writable && (file.Mode!="Preview" || file.Dirty))
                         {
@@ -74,16 +89,19 @@
             <aside class="context @(ShowDetails?"shown":"")">
                 <div class="properties">
                     <div class="bar"><strong>File details</strong><button class="tool" aria-label="Hide details" @onclick="()=>Session.Details=false"><Glyph Name="close" /></button></div>
+                </div>
+                <details open>
+                    <summary class="caps">Properties</summary>
                     <dl>
                         <dt>Last edited</dt><dd>@d.ModifiedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</dd>
                         <dt>Size</dt><dd>@Encoding.UTF8.GetByteCount(active.Text).ToString("N0") bytes</dd>
                         <dt>Type</dt><dd>@d.Kind @d.Status</dd>
                         <dt>Access</dt><dd>@(Session.Index?.Roots.FirstOrDefault(r=>r.Key==d.RootKey)?.Access=="readwrite"?"Editable":"Read-only")</dd>
                     </dl>
-                </div>
-                <h3 class="connections-title">Connections</h3>
+                </details>
                 @if(linked.Length>0)
                 {
+                    <details open><summary class="caps">Connections</summary>
                     <div class="graph">
                         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                             @for(int i=0;i<Math.Min(4,linked.Length);i++)
@@ -99,20 +117,20 @@
                         }
                         <div class="orb home" style="--x:50%;--y:50%;--tone:#ad88ff"><span class="planet"><Glyph Name="file" /></span><span class="trunc">@System.IO.Path.GetFileNameWithoutExtension(d.RelativePath)</span></div>
                     </div>
+                    </details>
                 }
                 @if (active.Mode!="Edit")
                 {
-                    <section><div class="caps">Outline</div>
-                    @foreach (var heading in Headings(active))
-                    {
-                        <button data-heading="@heading"><Glyph Name="hash" Size="13" /><span class="trunc">@heading</span></button>
-                    }
-                    </section>
+                    <details open @key='("outline")'>
+                        <summary class="caps">Outline</summary>
+                        <div class="outline-list"></div>
+                    </details>
                 }
                 @foreach (var group in new[]{"Links","Backlinks"})
                 {
                     var items=linked.Where(doc=>(group=="Links"?outgoing:incoming).Contains(doc.Id)).ToList();
-                    <section><div class="caps">@group · @items.Count</div>
+                    <details open @key="group">
+                        <summary class="caps">@group · @(items.Count + (group=="Links" ? active.View.LinkPreviews.Count(l=>!l.IsResolved) : 0))</summary>
                         @foreach(var doc in items)
                         {
                             <button title="@doc.RelativePath" @onclick="()=>Open.InvokeAsync(doc.Id)"><Glyph Name="file" Size="14" /><span class="trunc">@doc.RelativePath</span></button>
@@ -121,12 +139,13 @@
                         {
                             @foreach(var link in active.View.LinkPreviews.Where(l=>!l.IsResolved)){<p class="muted">@link.Target (unresolved)</p>}
                         }
-                    </section>
+                    </details>
                 }
             </aside>
         }
     </div>
     <footer>
+        <span role="status" id="copy-status"></span>
         @if(Session.Active is {} current)
         {
             <span><Glyph Name="@(current.Dirty?"edit":"check")" Size="14" />@(current.Dirty?"Unsaved changes":"Saved")</span>
@@ -146,6 +165,7 @@
 @code {
     [Parameter, EditorRequired] public ExplorerSession Session {get;set;} = default!;
     [Parameter] public EventCallback<string> Open {get;set;}
+    [Parameter] public EventCallback<ExplorerSession> Deleted {get;set;}
     [Parameter] public EventCallback Changed {get;set;}
     private static readonly (string,string)[] Modes=[("Preview","eye"),("Split","split"),("Edit","edit")];
     private static readonly (int X,int Y,string Color)[] Points=[(24,22,"#ff687a"),(76,22,"#79acff"),(24,75,"#50d6b0"),(76,75,"#b292ff")];
@@ -172,8 +192,66 @@
     private string Render(EditorFile file) => !file.Dirty ? file.View.RenderedHtml :
         KnowledgeDocumentContentService.RenderMarkdown(file.Text,file.View.LinkPreviews,
             id=>WorkspaceUiFormatting.DocumentUrlFor(Session.Workspace.Key,id));
-    private static IEnumerable<string> Headings(EditorFile f) =>
-        f.Text.Split('\n').Where(l=>l.StartsWith("# ")||l.StartsWith("## ")||l.StartsWith("### ")).Select(l=>l.TrimStart('#').Trim());
+    protected override async Task OnAfterRenderAsync(bool firstRender) =>
+        await JS.InvokeVoidAsync("workspaceUI.syncOutline");
+
+    private string? Location(KnowledgeDocumentDetail detail)
+    {
+        var root=Session.Index?.Roots.FirstOrDefault(r=>r.Key==detail.RootKey);
+        if(root is null) return null;
+        var path=System.IO.Path.GetFullPath(detail.RelativePath,root.Path);
+        return WorkspaceKnowledgeRoots.IsWithinRoot(root.Path,path) ? path : null;
+    }
+
+    private void Reveal(KnowledgeDocumentDetail detail)
+    {
+        Error=null;
+        try
+        {
+            var path=Location(detail);
+            var root=Session.Index?.Roots.FirstOrDefault(r=>r.Key==detail.RootKey);
+            if(!OperatingSystem.IsWindows() || root is null || !System.IO.File.Exists(path) ||
+                !WorkspaceKnowledgeRoots.IsWithinRoot(Cyberdyne.Storage.FinalPath.Resolve(root.Path),Cyberdyne.Storage.FinalPath.Resolve(path)))
+            {
+                Error="Cannot locate this file in its library.";
+                return;
+            }
+            using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
+                Arguments=$"/select,\"{path}\"",
+                UseShellExecute=false
+            });
+        }
+        catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Error=ex.Message;
+        }
+    }
+
+    private async Task Delete(EditorFile file)
+    {
+        if(Saving || Session.Active!=file) return;
+        var d=file.View.Detail;
+        var warning=file.Dirty ? "\nUnsaved changes will also be discarded." : "";
+        if(!await JS.InvokeAsync<bool>("confirm",$"Permanently delete {d.LibraryKey}/{d.RelativePath}?{warning}") ||
+            Saving || Session.Active!=file) return;
+        Saving=true;
+        Error=null;
+        try
+        {
+            var result=await Mutations.DeleteAsync(Session.Workspace,d.LibraryKey,d.RelativePath,expectedHash:d.ContentHash);
+            if(!result.Applied) { Error=result.Error; return; }
+            Session.Index=result.UpdatedIndex;
+            Session.Close(file.Id);
+            await Deleted.InvokeAsync(Session);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidOperationException or KnowledgeIndexException)
+        {
+            Error=ex.Message;
+        }
+        finally { Saving=false; }
+    }
 
     private async Task Pin(EditorFile file)
     {

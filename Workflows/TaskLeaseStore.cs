@@ -97,7 +97,7 @@ public sealed partial class TaskLeaseStore(
             cancellationToken);
 
         await tx.CommitAsync(cancellationToken);
-        _notifier?.NotifyTaskChanged(workspaceKey, taskId);
+        _notifier?.NotifyTaskChanged(workspaceKey, taskId, created: true);
         return (await GetTaskAsync(workspaceKey, taskId, cancellationToken))!;
     }
 

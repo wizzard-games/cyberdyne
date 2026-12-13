@@ -70,6 +70,14 @@ public partial class Home
         return age.TotalMinutes<1?"now":age.TotalHours<1?$"{(int)age.TotalMinutes}m":
             age.TotalDays<1?$"{(int)age.TotalHours}h":$"{(int)age.TotalDays}d";
     }
+    private void AfterDelete(ExplorerSession session)
+    {
+        if (!Knowledge || Session != session) return;
+        var url = session.Active is { } next
+            ? WorkspaceUiFormatting.DocumentUrlFor(session.Workspace.Key, next.Id)
+            : WorkspaceUiFormatting.TabUrl(session.Workspace.Key, "documents");
+        Nav.NavigateTo(url, replace: true);
+    }
     private void GoFile(string id) => Nav.NavigateTo(WorkspaceUiFormatting.DocumentUrlFor(Current!.Key,id));
     private Task ShowCreate() => Desk?.ShowCreate() ?? Task.CompletedTask;
 

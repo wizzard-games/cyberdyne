@@ -75,14 +75,14 @@ public sealed class ResourceChangeNotifier
         });
     }
 
-    public void NotifyTaskChanged(string workspaceKey, string taskId)
+    public void NotifyTaskChanged(string workspaceKey, string taskId, bool created = false)
     {
         if (string.IsNullOrWhiteSpace(taskId))
         {
             return;
         }
 
-        Publish(workspaceKey, [TaskUri(taskId), TasksBoardUri], listChanged: false);
+        Publish(workspaceKey, [TaskUri(taskId), TasksBoardUri], listChanged: false, taskCreated: created);
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class ResourceChangeNotifier
         Publish(workspaceKey, skillUris, listChanged: true);
     }
 
-    private void Publish(string workspaceKey, IEnumerable<string> uris, bool listChanged)
+    private void Publish(string workspaceKey, IEnumerable<string> uris, bool listChanged, bool taskCreated = false)
     {
         if (string.IsNullOrWhiteSpace(workspaceKey))
         {
@@ -119,7 +119,7 @@ public sealed class ResourceChangeNotifier
             {
                 if (entry.WatchedUris.Contains(uri))
                 {
-                    entry.Channel.Writer.TryWrite(new ResourceChange(uri));
+                    entry.Channel.Writer.TryWrite(new ResourceChange(uri) { TaskCreated = taskCreated });
                 }
             }
 
@@ -140,6 +140,7 @@ public sealed class ResourceChangeNotifier
 /// <summary>One pushed change: a resource that changed, or, when <see cref="Uri"/> is null, the resource list.</summary>
 public readonly record struct ResourceChange(string? Uri)
 {
+    public bool TaskCreated { get; init; }
     public static ResourceChange ListChanged => new(null);
 
     public bool IsListChanged => Uri is null;

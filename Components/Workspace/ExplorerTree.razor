@@ -10,6 +10,7 @@
 }
 <div class="studio explorer-pane">
     <aside class="files">
+        @SearchBox
         <div class="bar">
             <h3>Files <small>@docs.Count</small></h3>
             <div class="tools">
@@ -73,6 +74,7 @@
     <div class="grip" title="Drag to resize"></div>
 </div>
 @code {
+    [Parameter, EditorRequired] public RenderFragment SearchBox {get;set;} = default!;
     [Parameter, EditorRequired] public ExplorerSession Session {get;set;} = default!;
     [Parameter] public EventCallback<string> Open {get;set;}
     [Parameter] public EventCallback Create {get;set;}
