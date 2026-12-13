@@ -211,15 +211,6 @@ pre code {
     white-space: nowrap;
 }
 
-.brand-mark {
-    width: 10px;
-    height: 10px;
-    border-radius: 999px;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.25);
-    flex-shrink: 0;
-}
-
 .topbar-nav {
     display: flex;
     align-items: center;
