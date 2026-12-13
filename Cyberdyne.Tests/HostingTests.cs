@@ -72,13 +72,13 @@ public sealed class HostingTests
         var logDir = Path.Combine(temp.Root, "logs");
         var store = new McpDiagnosticsStore(logDir, clock, capacity: 3);
 
-        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "alpha", null, "POST", "/workspaces/alpha/mcp", null, "initialize", null, "1", 200, 4.2, null, null));
+        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "alpha", "POST", "/workspaces/alpha/mcp", null, "initialize", null, "1", 200, 4.2, null, null));
         clock.Advance(TimeSpan.FromSeconds(1));
-        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "alpha", "reviewer", "POST", "/workspaces/alpha/a/reviewer/mcp", null, "tools/call", "task_get", "2", 500, 12.5, null, "Boom"));
+        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "alpha", "POST", "/workspaces/alpha/mcp", null, "tools/call", "task_get", "2", 500, 12.5, null, "Boom"));
         clock.Advance(TimeSpan.FromSeconds(1));
-        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "beta", null, "POST", "/workspaces/beta/mcp", null, "tools/list", null, "3", 200, 2.1, null, null));
+        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "beta", "POST", "/workspaces/beta/mcp", null, "tools/list", null, "3", 200, 2.1, null, null));
         clock.Advance(TimeSpan.FromSeconds(1));
-        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "alpha", "reviewer", "POST", "/workspaces/alpha/a/reviewer/mcp", null, "resources/read", "cyberdyne://tasks", "4", 200, 3.0, null, null));
+        store.Record(new McpRequestLogEntry(clock.GetUtcNow(), "alpha", "POST", "/workspaces/alpha/mcp", null, "resources/read", "cyberdyne://tasks", "4", 200, 3.0, null, null));
 
         var snapshot = store.GetSnapshot(limit: 10);
         Assert.Equal(4L, snapshot.TotalRequests);
@@ -94,8 +94,6 @@ public sealed class HostingTests
         var betaOnly = store.GetSnapshot(workspaceKey: "beta");
         Assert.Equal("tools/list", Assert.Single(betaOnly.Entries).RpcMethod);
 
-        var agentOnly = store.GetSnapshot(agentKey: "reviewer");
-        Assert.Equal(2, agentOnly.Entries.Count);
 
         var tail = store.ReadLogTail("mcp", lines: 2);
         Assert.True(tail.Exists);
@@ -116,7 +114,7 @@ public sealed class HostingTests
         const string payload = """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"workspace_index"}}""";
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
-        context.Request.Path = "/workspaces/cyberdyne/a/reviewer/mcp";
+        context.Request.Path = "/workspaces/cyberdyne/mcp";
         context.Request.QueryString = new QueryString("?branch=main");
         context.Request.ContentType = "application/json";
         var payloadBytes = Encoding.UTF8.GetBytes(payload);
@@ -146,7 +144,6 @@ public sealed class HostingTests
         var snapshot = store.GetSnapshot();
         var entry = Assert.Single(snapshot.Entries);
         Assert.Equal("cyberdyne", entry.WorkspaceKey);
-        Assert.Equal("reviewer", entry.AgentKey);
         Assert.Equal("?branch=main", entry.QueryString);
         Assert.Equal("tools/call", entry.RpcMethod);
         Assert.Equal("workspace_index", entry.Target);

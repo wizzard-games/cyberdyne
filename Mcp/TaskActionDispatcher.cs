@@ -16,7 +16,6 @@ internal static class TaskActionDispatcher
         string reviewerId,
         bool accept,
         string? note,
-        string? reviewerAgentKey,
         CancellationToken cancellationToken)
     {
         if (!accept && string.IsNullOrWhiteSpace(note))
@@ -30,7 +29,6 @@ internal static class TaskActionDispatcher
             reviewerId,
             accept,
             note,
-            reviewerAgentKey,
             cancellationToken);
     }
 
@@ -101,9 +99,9 @@ internal static class TaskActionDispatcher
         {
             "refresh" => "",
             "approve" => (await ReviewAsync(
-                tasks, workspaceKey, taskId, actorId, accept: true, note, reviewerAgentKey: null, cancellationToken)).Message,
+                tasks, workspaceKey, taskId, actorId, accept: true, note, cancellationToken)).Message,
             "reject" => (await ReviewAsync(
-                tasks, workspaceKey, taskId, actorId, accept: false, note, reviewerAgentKey: null, cancellationToken)).Message,
+                tasks, workspaceKey, taskId, actorId, accept: false, note, cancellationToken)).Message,
             "complete" => (await CompleteAsync(
                 tasks, workspaceKey, taskId, actorId, mergeCommit, note, cancellationToken)).Message,
             "release_lease" => (await ReleaseLeaseAsync(

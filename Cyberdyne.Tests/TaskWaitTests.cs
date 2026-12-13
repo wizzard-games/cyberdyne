@@ -242,7 +242,7 @@ public sealed class TaskWaitTests : IClassFixture<CyberdyneWebApplicationFactory
         using var temp = TestDataRoot.Create();
         File.WriteAllText(
             Path.Combine(temp.Root, ".mcp.json"),
-            """{ "mcpServers": { "cyberdyne": { "type": "http", "url": "https://localhost:9444/workspaces/my-repo/a/reviewer/mcp" } } }""");
+            """{ "mcpServers": { "cyberdyne": { "type": "http", "url": "https://localhost:9444/workspaces/my-repo/mcp" } } }""");
         var nested = Directory.CreateDirectory(Path.Combine(temp.Root, "src", "app")).FullName;
         var options = TaskWaitOptions.Parse(["task", "wait", "t-1"]);
 

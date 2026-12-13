@@ -10,7 +10,6 @@ namespace Cyberdyne.Logging;
 public sealed record McpRequestLogEntry(
     DateTimeOffset TimestampUtc,
     string? WorkspaceKey,
-    string? AgentKey,
     string HttpMethod,
     string Path,
     string? QueryString,
@@ -131,7 +130,6 @@ public sealed class McpDiagnosticsStore
     public McpDiagnosticsSnapshot GetSnapshot(
         int limit = 50,
         string? workspaceKey = null,
-        string? agentKey = null,
         bool errorsOnly = false)
     {
         var clampedLimit = Math.Clamp(limit, 1, _capacity);
@@ -144,11 +142,6 @@ public sealed class McpDiagnosticsStore
             if (!string.IsNullOrWhiteSpace(workspaceKey))
             {
                 query = query.Where(e => string.Equals(e.WorkspaceKey, workspaceKey, StringComparison.OrdinalIgnoreCase));
-            }
-
-            if (!string.IsNullOrWhiteSpace(agentKey))
-            {
-                query = query.Where(e => string.Equals(e.AgentKey, agentKey, StringComparison.OrdinalIgnoreCase));
             }
 
             if (errorsOnly)
@@ -255,13 +248,12 @@ public static class McpDiagnosticsMiddleware
                 ? StatusCodes.Status500InternalServerError
                 : context.Response.StatusCode;
 
-            var (workspaceKey, agentKey) = ResolveRouteIdentity(context);
+            var workspaceKey = ResolveWorkspaceKey(context);
             var queryString = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : null;
 
             var entry = new McpRequestLogEntry(
                 TimestampUtc: startedAt,
                 WorkspaceKey: workspaceKey,
-                AgentKey: agentKey,
                 HttpMethod: context.Request.Method,
                 Path: context.Request.Path.Value ?? string.Empty,
                 QueryString: queryString,
@@ -283,11 +275,10 @@ public static class McpDiagnosticsMiddleware
 
             logger.Log(
                 level,
-                "MCP {HttpMethod} {Path} workspace={WorkspaceKey} agent={AgentKey} rpc={RpcMethod} target={Target} status={StatusCode} durationMs={DurationMs}",
+                "MCP {HttpMethod} {Path} workspace={WorkspaceKey} rpc={RpcMethod} target={Target} status={StatusCode} durationMs={DurationMs}",
                 entry.HttpMethod,
                 entry.Path,
                 entry.WorkspaceKey ?? "-",
-                entry.AgentKey ?? "-",
                 entry.RpcMethod ?? "-",
                 entry.Target ?? "-",
                 entry.StatusCode,
@@ -430,30 +421,22 @@ public static class McpDiagnosticsMiddleware
         }
     }
 
-    private static (string? WorkspaceKey, string? AgentKey) ResolveRouteIdentity(HttpContext context)
+    private static string? ResolveWorkspaceKey(HttpContext context)
     {
         var workspaceKey = context.Request.RouteValues["workspaceKey"]?.ToString();
-        var agentKey = context.Request.RouteValues["agent"]?.ToString();
-
         if (!string.IsNullOrWhiteSpace(workspaceKey))
         {
-            return (workspaceKey, string.IsNullOrWhiteSpace(agentKey) ? null : agentKey);
+            return workspaceKey;
         }
 
-        // Fallback for unmatched routes: /workspaces/{workspaceKey}/mcp or /workspaces/{workspaceKey}/a/{agent}/mcp
+        // Fallback for unmatched routes: /workspaces/{workspaceKey}/mcp
         var segments = (context.Request.Path.Value ?? string.Empty)
             .Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length >= 3 && string.Equals(segments[0], "workspaces", StringComparison.OrdinalIgnoreCase))
         {
             workspaceKey = segments[1];
-            if (segments.Length >= 5 && string.Equals(segments[2], "a", StringComparison.OrdinalIgnoreCase))
-            {
-                agentKey = segments[3];
-            }
         }
 
-        return (
-            string.IsNullOrWhiteSpace(workspaceKey) ? null : workspaceKey,
-            string.IsNullOrWhiteSpace(agentKey) ? null : agentKey);
+        return string.IsNullOrWhiteSpace(workspaceKey) ? null : workspaceKey;
     }
 }

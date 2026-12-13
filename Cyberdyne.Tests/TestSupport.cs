@@ -95,26 +95,22 @@ internal sealed class FixedHttpContextAccessor(HttpContext context) : IHttpConte
 
 internal static class TestHttpContext
 {
-    public static DefaultHttpContext RouteContext(string workspaceKey, string? agent = null)
+    public static DefaultHttpContext RouteContext(string workspaceKey)
     {
         var context = new DefaultHttpContext();
         context.Request.RouteValues = new RouteValueDictionary
         {
             ["workspaceKey"] = workspaceKey
         };
-        if (agent is not null)
-        {
-            context.Request.RouteValues["agent"] = agent;
-        }
 
         return context;
     }
 
-    public static IHttpContextAccessor AccessorFor(string workspaceKey, string? agent = null) =>
-        new FixedHttpContextAccessor(RouteContext(workspaceKey, agent));
+    public static IHttpContextAccessor AccessorFor(string workspaceKey) =>
+        new FixedHttpContextAccessor(RouteContext(workspaceKey));
 
-    public static McpWorkspaceContext ContextFor(string workspaceKey, string? agent = null) =>
-        new(AccessorFor(workspaceKey, agent));
+    public static McpWorkspaceContext ContextFor(string workspaceKey) =>
+        new(AccessorFor(workspaceKey));
 }
 
 /// <summary>A no-op server transport for constructing a RequestContext in filter unit tests.</summary>

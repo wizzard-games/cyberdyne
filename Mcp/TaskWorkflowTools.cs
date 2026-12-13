@@ -208,7 +208,6 @@ public sealed class TaskWorkflowTools
             reviewerId,
             accept,
             note,
-            reviewerAgentKey: null,
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }

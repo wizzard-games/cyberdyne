@@ -624,7 +624,6 @@ public sealed partial class TaskLeaseStore(
         string reviewerId,
         bool accept,
         string? noteOrFeedback = null,
-        string? reviewerAgentKey = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
@@ -681,7 +680,7 @@ public sealed partial class TaskLeaseStore(
             taskId,
             accept ? "review_accept" : "review_reject",
             reviewerId,
-            TaskLeaseValidation.NormalizeOptionalAgentKey(reviewerAgentKey),
+            agentKey: null,
             existing.State,
             toState,
             JsonSerializer.SerializeToElement(new { accept, note = TaskLeaseValidation.Clean(noteOrFeedback) }, CyberdyneJson.Indented),

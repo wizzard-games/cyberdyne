@@ -68,7 +68,7 @@ public sealed class WorkflowsTests
         using var temp = TestDataRoot.Create();
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 5, 13, 0, 0, TimeSpan.Zero));
         var tasks = temp.CreateTaskLeaseStore(clock);
-        var context = TestHttpContext.ContextFor("cyberdyne", "implementer");
+        var context = TestHttpContext.ContextFor("cyberdyne");
 
         var createdJson = await TaskWorkflowTools.task_create("Ship Leases", "Wire task leases", tasks, context, CancellationToken.None, priority: 8);
         using var createdDoc = JsonDocument.Parse(createdJson);
@@ -364,7 +364,7 @@ public sealed class WorkflowsTests
                 attachmentIds: ["att-missing"]));
 
         // Valid humanOnly request via MCP task_ask keeps Task state in_progress and sets NeedsInput.
-        var context = TestHttpContext.ContextFor("cyberdyne", "implementer");
+        var context = TestHttpContext.ContextFor("cyberdyne");
         var askJson = await TaskWorkflowTools.task_ask(
             created.TaskId,
             leaseToken,
@@ -533,7 +533,7 @@ public sealed class WorkflowsTests
     {
         using var temp = TestDataRoot.Create();
         var tasks = temp.CreateTaskLeaseStore();
-        var workspaceContext = TestHttpContext.ContextFor("cyberdyne", "implementer");
+        var workspaceContext = TestHttpContext.ContextFor("cyberdyne");
 
         var askTool = McpServerTool.Create(
             (string taskId, string leaseToken, McpServer server, RequestContext<CallToolRequestParams> context, CancellationToken cancellationToken) =>

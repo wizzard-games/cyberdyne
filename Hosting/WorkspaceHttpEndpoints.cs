@@ -152,7 +152,6 @@ public static class WorkspaceHttpEndpoints
             reviewerId,
             accept,
             string.IsNullOrWhiteSpace(feedback) ? null : feedback,
-            reviewerAgentKey: null,
             cancellationToken: cancellationToken);
 
         var returnTab = form["returnTab"].ToString();
@@ -413,13 +412,11 @@ public static class WorkspaceHttpEndpoints
         McpDiagnosticsStore diagnostics,
         int? limit = null,
         string? workspace = null,
-        string? agent = null,
         bool errorsOnly = false)
     {
         var snapshot = diagnostics.GetSnapshot(
             limit ?? 50,
             workspace,
-            agent,
             errorsOnly);
         return TypedResults.Json(snapshot, CyberdyneJson.Indented);
     }
