@@ -63,6 +63,26 @@ public sealed class WorkflowsTests
     }
 
     [Fact]
+    public async Task ListWorktrees_LeavesOutCompletedTasks()
+    {
+        using var temp = TestDataRoot.Create();
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero));
+        var store = temp.CreateTaskLeaseStore(clock);
+
+        var live = await store.CreateTaskAsync("cyberdyne", "Live", "Still in progress");
+        var done = await store.CreateTaskAsync("cyberdyne", "Done", "Merged and finished");
+        await store.ClaimTaskAsync("cyberdyne", live.TaskId, "session-1", branch: "task/live");
+        var doneClaim = await store.ClaimTaskAsync("cyberdyne", done.TaskId, "session-2", branch: "task/done");
+        await store.SubmitForReviewAsync("cyberdyne", done.TaskId, doneClaim.LeaseToken!, "Ready");
+        await store.ReviewTaskAsync("cyberdyne", done.TaskId, "reviewer", accept: true);
+        await store.CompleteTaskAsync("cyberdyne", done.TaskId, "reviewer", mergeCommit: "abc1234", note: null);
+
+        var worktrees = await store.ListWorktreesAsync("cyberdyne");
+
+        Assert.Equal("task/live", Assert.Single(worktrees).Branch);
+    }
+
+    [Fact]
     public async Task TaskCrossSessionReviewLoop_PreservesWorktreeAndRendersMcpResources()
     {
         using var temp = TestDataRoot.Create();

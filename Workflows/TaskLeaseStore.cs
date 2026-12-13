@@ -879,7 +879,10 @@ public sealed partial class TaskLeaseStore(
         CancellationToken cancellationToken = default)
     {
         var tasks = await ListTasksAsync(workspaceKey, take: 200, cancellationToken: cancellationToken);
+
+        // A completed or cancelled task keeps its binding as history, but its worktree is usually gone.
         return tasks
+            .Where(task => task.State is not (TaskLeaseStates.Completed or TaskLeaseStates.Cancelled))
             .Where(task => task.Worktree is not null
                 && (!string.IsNullOrWhiteSpace(task.Worktree.Path) || !string.IsNullOrWhiteSpace(task.Worktree.Branch)))
             .Select(task => new WorktreeTaskSummary(
