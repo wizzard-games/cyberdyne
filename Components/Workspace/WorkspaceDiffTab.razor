@@ -1,0 +1,433 @@
+@using Cyberdyne.Mcp
+@using Cyberdyne.Storage
+@using Cyberdyne.Workflows
+@using Microsoft.AspNetCore.WebUtilities
+@inject GitRepoInspector GitInspector
+@inject TaskLeaseStore TaskLeases
+@inject NavigationManager Navigation
+
+<div class="section-header diff-header">
+    <div>
+        <p class="eyebrow">Read-Only Git Inspector</p>
+        <h1>Git Diff &amp; Worktrees</h1>
+        <p>Compare any commits, branches, tags, or linked worktrees with path/glob filtering. Every view is URL-addressable.</p>
+    </div>
+    <div class="diff-share-row">
+        <code id="diff-share-url" class="diff-share-code">@Navigation.Uri</code>
+        <button type="button" class="secondary-button btn-sm" data-copy-target="diff-share-url">Copy URL</button>
+    </div>
+</div>
+
+@if (_overview is { Ok: true } overview && overview.Worktrees.Count > 0)
+{
+    <section class="diff-worktrees-strip" aria-label="Registered git worktrees">
+        <div class="diff-strip-label">Worktrees (@overview.Worktrees.Count)</div>
+        <div class="diff-worktree-cards">
+            @foreach (var wt in overview.Worktrees)
+            {
+                var boundTask = GitTools.FindBoundTask(Tasks, wt);
+                var isSelectedWt = (!wt.IsMain && string.Equals(wt.Path, _worktreePath, StringComparison.OrdinalIgnoreCase))
+                    || (wt.IsMain && string.IsNullOrWhiteSpace(_worktreePath) && string.IsNullOrWhiteSpace(_baseRef) && string.IsNullOrWhiteSpace(_headRef) && string.IsNullOrWhiteSpace(_commit));
+                var isOrphaned = !wt.IsMain && (boundTask is null || boundTask.State == TaskLeaseStates.Completed);
+                var submittedHead = boundTask?.Worktree?.HeadSha;
+                var headDrifted = !string.IsNullOrWhiteSpace(submittedHead)
+                    && !string.IsNullOrWhiteSpace(wt.HeadSha)
+                    && !wt.HeadSha.StartsWith(submittedHead, StringComparison.OrdinalIgnoreCase)
+                    && !submittedHead.StartsWith(wt.HeadSha, StringComparison.OrdinalIgnoreCase);
+
+                <div class="diff-wt-card @(isSelectedWt ? "active" : "")">
+                    <div class="diff-wt-top">
+                        <span class="branch-chip">@(wt.Branch ?? (wt.IsDetached ? "detached" : "HEAD"))</span>
+                        @if (wt.IsMain)
+                        {
+                            <span class="badge">main</span>
+                        }
+                        @if (wt.IsDirty)
+                        {
+                            <span class="status-pill warn" title="Staged: @wt.StagedCount, Unstaged: @wt.UnstagedCount, Untracked: @wt.UntrackedCount">
+                                dirty @(wt.StagedCount + wt.UnstagedCount + wt.UntrackedCount)
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="status-pill ok">clean</span>
+                        }
+                        @if (wt.Ahead > 0 || wt.Behind > 0)
+                        {
+                            <span class="diff-ab">+@wt.Ahead/-@wt.Behind</span>
+                        }
+                        @if (headDrifted)
+                        {
+                            <span class="status-pill danger" title="Live HEAD differs from submitted Task headSha">drifted</span>
+                        }
+                        @if (isOrphaned)
+                        {
+                            <span class="status-pill danger" title="No active Task is bound to this worktree">orphaned</span>
+                        }
+                    </div>
+                    <div class="diff-wt-meta">
+                        <code title="@wt.Path">@ShortPath(wt.Path)</code>
+                        @if (boundTask is not null)
+                        {
+                            <a href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, boundTask.TaskId)">@boundTask.TaskId</a>
+                        }
+                    </div>
+                    <div class="diff-wt-actions">
+                        <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key, worktreePath: wt.IsMain ? null : wt.Path, pathFilter: _pathFilter)">Working tree</a>
+                        @if (!wt.IsMain && !string.IsNullOrWhiteSpace(wt.Branch) && !string.IsNullOrWhiteSpace(MainBranchName) && !string.Equals(wt.Branch, MainBranchName, StringComparison.Ordinal))
+                        {
+                            <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key, baseRef: MainBranchName, headRef: wt.Branch, mergeBase: true, pathFilter: _pathFilter)">vs @MainBranchName</a>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+<form class="diff-controls-panel" @onsubmit="ApplyControls" @onsubmit:preventDefault>
+    <div class="diff-controls-grid">
+        <label>
+            <span>Base ref</span>
+            <input type="text" list="git-refs-list" @bind="_baseRef" placeholder="e.g. main or SHA (blank = working tree)" />
+        </label>
+        <label>
+            <span>Head ref</span>
+            <input type="text" list="git-refs-list" @bind="_headRef" placeholder="e.g. HEAD, branch, or SHA" />
+        </label>
+        <label>
+            <span>Single commit</span>
+            <input type="text" list="git-commits-list" @bind="_commit" placeholder="Optional commit SHA" />
+        </label>
+        <label>
+            <span>Path / glob filter</span>
+            <input type="text" @bind="_pathFilter" placeholder="e.g. Mcp/**, *.md" />
+        </label>
+    </div>
+
+    <div class="diff-controls-footer">
+        <div class="diff-toggles">
+            <label class="diff-check"><input type="checkbox" @bind="_mergeBase" /> <span>Merge-base (<code>...</code>)</span></label>
+            <label class="diff-check"><input type="checkbox" @bind="_stagedOnly" /> <span>Staged only</span></label>
+            @if (!string.IsNullOrWhiteSpace(_worktreePath))
+            {
+                <span class="diff-active-wt">
+                    Worktree: <code>@ShortPath(_worktreePath)</code>
+                    <button type="button" class="ghost-button btn-sm" @onclick="ClearWorktree">×</button>
+                </span>
+            }
+            @if (!string.IsNullOrWhiteSpace(_taskId))
+            {
+                <span class="diff-active-wt">
+                    Task: <a href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, _taskId)"><code>@_taskId</code></a>
+                </span>
+            }
+        </div>
+
+        <div class="diff-preset-pills">
+            <button type="button" class="filter-pill @(string.IsNullOrWhiteSpace(_pathFilter) ? "active" : "")" @onclick="@(() => ApplyQuickFilter(""))">All files</button>
+            <button type="button" class="filter-pill @(_pathFilter == "**/*.cs, **/*.razor, **/*.css" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("**/*.cs, **/*.razor, **/*.css"))">Code</button>
+            <button type="button" class="filter-pill @(_pathFilter == "**/*.md" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("**/*.md"))">Knowledge (.md)</button>
+            <button type="button" class="filter-pill @(_pathFilter == "*Test*" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("*Test*"))">Tests</button>
+            <button type="submit" class="button btn-sm">Compare</button>
+            <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key)">Reset</a>
+        </div>
+    </div>
+
+    <datalist id="git-refs-list">
+        @if (_overview is { Ok: true } ov)
+        {
+            @foreach (var b in ov.Branches)
+            {
+                <option value="@b.Name">@b.Name (@b.Sha)</option>
+            }
+            @foreach (var t in ov.Tags)
+            {
+                <option value="@t.Name">tag: @t.Name (@t.Sha)</option>
+            }
+            @foreach (var c in ov.RecentCommits)
+            {
+                <option value="@c.Sha">@c.Sha — @c.Subject</option>
+            }
+        }
+    </datalist>
+    <datalist id="git-commits-list">
+        @if (_overview is { Ok: true } ovc)
+        {
+            @foreach (var c in ovc.RecentCommits)
+            {
+                <option value="@c.Sha">@c.Sha — @c.Subject</option>
+            }
+        }
+    </datalist>
+</form>
+
+@if (_loading)
+{
+    <div class="panel"><p class="muted">Inspecting git repository...</p></div>
+}
+else if (_diff is null || !_diff.Ok)
+{
+    <div class="panel">
+        <p class="eyebrow">Git Error</p>
+        <p class="muted">@(_diff?.Error ?? "Unable to compute diff.")</p>
+    </div>
+}
+else
+{
+    <div class="diff-summary-bar">
+        <div class="diff-summary-left">
+            <span class="badge">@_diff.Mode</span>
+            @if (!string.IsNullOrWhiteSpace(_diff.BaseRef) || !string.IsNullOrWhiteSpace(_diff.HeadRef))
+            {
+                <code>@(_diff.BaseRef ?? "HEAD")</code>
+                <span class="muted">@(_mergeBase ? "..." : "..")</span>
+                <code>@(_diff.HeadRef ?? "WORKING_TREE")</code>
+            }
+            @if (!string.IsNullOrWhiteSpace(_diff.PathFilter))
+            {
+                <span class="muted">filter: <code>@_diff.PathFilter</code></span>
+            }
+        </div>
+        <div class="diff-summary-stats">
+            <span><strong>@_diff.TotalFiles</strong> file@(WorkspaceUiFormatting.Plural(_diff.TotalFiles))</span>
+            <span class="diff-stat-add">+@_diff.TotalAdditions</span>
+            <span class="diff-stat-del">-@_diff.TotalDeletions</span>
+            @if (_diff.Truncated)
+            {
+                <span class="status-pill warn">Truncated</span>
+            }
+        </div>
+    </div>
+
+    @if (_diff.Files.Count == 0)
+    {
+        <div class="panel">
+            <p class="empty">No changed files match this comparison@(string.IsNullOrWhiteSpace(_diff.PathFilter) ? "" : $" and filter '{_diff.PathFilter}'").</p>
+        </div>
+    }
+    else
+    {
+        <div class="diff-layout">
+            <aside class="diff-file-list" aria-label="Changed files">
+                <button type="button" class="diff-file-item @(string.IsNullOrWhiteSpace(_selectedFile) ? "selected" : "")" @onclick="@(() => _selectedFile = null)">
+                    <span class="diff-file-name">All changed files (@_diff.Files.Count)</span>
+                </button>
+                @foreach (var file in _diff.Files)
+                {
+                    var isSelected = string.Equals(_selectedFile, file.Path, StringComparison.Ordinal);
+                    <button type="button" class="diff-file-item @(isSelected ? "selected" : "")" @onclick="@(() => _selectedFile = file.Path)">
+                        <span class="diff-status-badge status-@file.Status">@StatusChar(file.Status)</span>
+                        <span class="diff-file-name" title="@file.Path">@file.Path</span>
+                        <span class="diff-file-counts">
+                            @if (file.IsBinary)
+                            {
+                                <span class="muted">bin</span>
+                            }
+                            else
+                            {
+                                <span class="diff-stat-add">+@file.Additions</span>
+                                <span class="diff-stat-del">-@file.Deletions</span>
+                            }
+                        </span>
+                    </button>
+                }
+            </aside>
+
+            <div class="diff-patches">
+                @foreach (var file in VisibleFiles)
+                {
+                    <article class="diff-patch-card">
+                        <header class="diff-patch-header">
+                            <div class="diff-patch-title">
+                                <span class="diff-status-badge status-@file.Status">@StatusChar(file.Status)</span>
+                                <code>@file.Path</code>
+                                @if (!string.IsNullOrWhiteSpace(file.OldPath))
+                                {
+                                    <span class="muted">&larr; <code>@file.OldPath</code></span>
+                                }
+                            </div>
+                            <div class="diff-file-counts">
+                                @if (file.IsBinary)
+                                {
+                                    <span class="muted">binary</span>
+                                }
+                                else
+                                {
+                                    <span class="diff-stat-add">+@file.Additions</span>
+                                    <span class="diff-stat-del">-@file.Deletions</span>
+                                }
+                            </div>
+                        </header>
+
+                        @if (string.IsNullOrEmpty(file.Patch))
+                        {
+                            <div class="diff-patch-empty">No textual diff content.</div>
+                        }
+                        else
+                        {
+                            <div class="diff-code" role="region" aria-label="Patch for @file.Path">
+                                @foreach (var line in file.Patch.Split('\n'))
+                                {
+                                    var clean = line.TrimEnd('\r');
+                                    <div class="diff-line @ClassifyLine(clean)">@clean</div>
+                                }
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public WorkspaceRecord Workspace { get; set; } = default!;
+    [Parameter] public IReadOnlyList<AgentTask> Tasks { get; set; } = [];
+
+    private GitRepoOverview? _overview;
+    private GitDiffResult? _diff;
+    private bool _loading = true;
+
+    private string? _baseRef;
+    private string? _headRef;
+    private string? _commit;
+    private string? _worktreePath;
+    private string? _pathFilter;
+    private string? _taskId;
+    private string? _selectedFile;
+    private bool _stagedOnly;
+    private bool _mergeBase;
+    private string? _loadedUri;
+
+    private string? MainBranchName =>
+        _overview?.Worktrees.FirstOrDefault(w => w.IsMain)?.Branch
+        ?? _overview?.Branches.FirstOrDefault(b => b.Name is "main" or "master")?.Name;
+
+    private IEnumerable<GitDiffFile> VisibleFiles =>
+        _diff is null
+            ? []
+            : string.IsNullOrWhiteSpace(_selectedFile)
+                ? _diff.Files
+                : _diff.Files.Where(f => string.Equals(f.Path, _selectedFile, StringComparison.Ordinal));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedUri, Navigation.Uri, StringComparison.Ordinal) && _diff is not null)
+        {
+            return;
+        }
+
+        _loadedUri = Navigation.Uri;
+        _loading = true;
+
+        var query = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
+        _baseRef = ReadQuery(query, "base");
+        _headRef = ReadQuery(query, "head");
+        _commit = ReadQuery(query, "commit");
+        _worktreePath = ReadQuery(query, "worktree");
+        _pathFilter = ReadQuery(query, "path");
+        _taskId = ReadQuery(query, "taskId");
+        _selectedFile = ReadQuery(query, "file");
+        _stagedOnly = ReadQuery(query, "staged") is "1" or "true";
+        _mergeBase = ReadQuery(query, "mergeBase") is "1" or "true";
+
+        if (!string.IsNullOrWhiteSpace(_taskId))
+        {
+            var task = await TaskLeases.GetTaskAsync(Workspace.Key, _taskId);
+            if (task is not null)
+            {
+                _worktreePath ??= !string.IsNullOrWhiteSpace(task.Worktree?.Path) && Directory.Exists(task.Worktree.Path)
+                    ? task.Worktree.Path
+                    : null;
+                _baseRef ??= task.Worktree?.BaseSha;
+                _headRef ??= task.Worktree?.HeadSha ?? task.Worktree?.Branch;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(Workspace.RootPath))
+        {
+            _overview = null;
+            _diff = new GitDiffResult(false, "Workspace has no root path configured.", "", "error", _baseRef, _headRef, _worktreePath, _pathFilter, 0, 0, 0, false, []);
+            _loading = false;
+            return;
+        }
+
+        _overview = await GitInspector.GetOverviewAsync(Workspace.RootPath, recentCommitLimit: 25);
+        _diff = await GitInspector.GetDiffAsync(
+            Workspace.RootPath,
+            new GitDiffRequest(
+                BaseRef: _baseRef,
+                HeadRef: _headRef,
+                Commit: _commit,
+                WorktreePath: _worktreePath,
+                StagedOnly: _stagedOnly,
+                MergeBase: _mergeBase,
+                PathFilter: _pathFilter,
+                IncludePatch: true,
+                MaxPatchBytes: 400_000));
+
+        _loading = false;
+    }
+
+    private void ApplyControls()
+    {
+        var url = WorkspaceUiFormatting.DiffUrl(
+            Workspace.Key,
+            baseRef: string.IsNullOrWhiteSpace(_commit) ? _baseRef : null,
+            headRef: string.IsNullOrWhiteSpace(_commit) ? _headRef : null,
+            commit: _commit,
+            worktreePath: _worktreePath,
+            stagedOnly: _stagedOnly,
+            mergeBase: _mergeBase,
+            pathFilter: _pathFilter);
+        Navigation.NavigateTo(url);
+    }
+
+    private void ApplyQuickFilter(string filter)
+    {
+        _pathFilter = filter;
+        ApplyControls();
+    }
+
+    private void ClearWorktree()
+    {
+        _worktreePath = null;
+        ApplyControls();
+    }
+
+    private static string? ReadQuery(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query, string key) =>
+        query.TryGetValue(key, out var val) && !string.IsNullOrWhiteSpace(val.ToString())
+            ? val.ToString().Trim()
+            : null;
+
+    private static string ShortPath(string path)
+    {
+        var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var name = Path.GetFileName(trimmed);
+        return string.IsNullOrWhiteSpace(name) ? path : name;
+    }
+
+    private static string StatusChar(string status) => status switch
+    {
+        "added" => "A",
+        "deleted" => "D",
+        "renamed" => "R",
+        "copied" => "C",
+        "untracked" => "?",
+        _ => "M"
+    };
+
+    private static string ClassifyLine(string line)
+    {
+        if (line.StartsWith("+++ ", StringComparison.Ordinal) || line.StartsWith("--- ", StringComparison.Ordinal) || line.StartsWith("diff --git ", StringComparison.Ordinal) || line.StartsWith("index ", StringComparison.Ordinal))
+            return "diff-meta";
+        if (line.StartsWith("@@", StringComparison.Ordinal))
+            return "diff-hunk";
+        if (line.StartsWith('+'))
+            return "diff-add";
+        if (line.StartsWith('-'))
+            return "diff-del";
+        return "diff-ctx";
+    }
+}

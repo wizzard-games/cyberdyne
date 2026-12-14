@@ -53,7 +53,7 @@ public partial class Home
     ];
     private static readonly (string,string)[] Links =
     [
-        ("overview","Overview"),("tasks","Tasks"),("worktrees","Worktrees"),("assets","Assets"),
+        ("overview","Overview"),("tasks","Tasks"),("worktrees","Worktrees"),("diff","Diff"),("assets","Assets"),
         ("suggestions","Suggestions"),("tags","Tags"),("dead-links","Dead links"),("setup","MCP setup")
     ];
     private static readonly string[] Icons = ["layers","triangle","hex","orbit"];
@@ -90,9 +90,11 @@ public partial class Home
         var request=++generation;
         var uri=new Uri(Nav.Uri);
         var query=QueryHelpers.ParseQuery(uri.Query);
-        var directory=uri.AbsolutePath.TrimEnd('/')=="/workspaces";
+        var path=uri.AbsolutePath.TrimEnd('/');
+        var directory=path=="/workspaces";
         var key=WorkspaceKey;
-        var tab=Section ?? (key is not null?"overview":directory?"directory":"inbox");
+        var isDiffRoute=key is not null && path.EndsWith("/diff",StringComparison.OrdinalIgnoreCase);
+        var tab=isDiffRoute ? "diff" : Section ?? (key is not null?"overview":directory?"directory":"inbox");
         if (key is null && tab is not ("portfolio" or "directory")) tab="inbox";
         var portfolio=PortfolioData;
         if (portfolio is null || tab=="inbox" || key!=Current?.Key)

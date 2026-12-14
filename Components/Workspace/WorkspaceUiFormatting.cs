@@ -16,7 +16,33 @@ internal static class WorkspaceUiFormatting
     ];
 
     public static string TabUrl(string workspaceKey, string tab) =>
-        $"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab={Uri.EscapeDataString(tab)}";
+        string.Equals(tab, "diff", StringComparison.OrdinalIgnoreCase)
+            ? $"/workspaces/{Uri.EscapeDataString(workspaceKey)}/diff"
+            : $"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab={Uri.EscapeDataString(tab)}";
+
+    public static string DiffUrl(
+        string workspaceKey,
+        string? baseRef = null,
+        string? headRef = null,
+        string? commit = null,
+        string? worktreePath = null,
+        bool stagedOnly = false,
+        bool mergeBase = false,
+        string? pathFilter = null,
+        string? taskId = null)
+    {
+        var url = $"/workspaces/{Uri.EscapeDataString(workspaceKey)}/diff";
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(baseRef)) parts.Add($"base={Uri.EscapeDataString(baseRef.Trim())}");
+        if (!string.IsNullOrWhiteSpace(headRef)) parts.Add($"head={Uri.EscapeDataString(headRef.Trim())}");
+        if (!string.IsNullOrWhiteSpace(commit)) parts.Add($"commit={Uri.EscapeDataString(commit.Trim())}");
+        if (!string.IsNullOrWhiteSpace(worktreePath)) parts.Add($"worktree={Uri.EscapeDataString(worktreePath.Trim())}");
+        if (stagedOnly) parts.Add("staged=1");
+        if (mergeBase) parts.Add("mergeBase=1");
+        if (!string.IsNullOrWhiteSpace(pathFilter)) parts.Add($"path={Uri.EscapeDataString(pathFilter.Trim())}");
+        if (!string.IsNullOrWhiteSpace(taskId)) parts.Add($"taskId={Uri.EscapeDataString(taskId.Trim())}");
+        return parts.Count == 0 ? url : $"{url}?{string.Join('&', parts)}";
+    }
 
     public static string TaskFilterUrl(string workspaceKey, string state, string? selectedTaskId = null)
     {

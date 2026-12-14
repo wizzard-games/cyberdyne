@@ -133,7 +133,10 @@
                     <h2>@WorkspaceUiFormatting.TextOrDash(wt.Branch)</h2>
                     <code>@wt.TaskId</code>
                 </div>
-                <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, wt.TaskId)">Open Task &rarr;</a>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(WorkspaceKey, taskId: wt.TaskId)">View Diff &rarr;</a>
+                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, wt.TaskId)">Open Task &rarr;</a>
+                </div>
             </div>
 
             <div class="inspector-section">

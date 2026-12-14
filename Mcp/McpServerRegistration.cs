@@ -16,6 +16,7 @@ public static class McpServerRegistration
         return builder
             .WithTools<WorkspaceTools>()
             .WithTools<TaskWorkflowTools>()
+            .WithTools<GitTools>()
             .WithTools<McpAppUiTools>();
     }
 }

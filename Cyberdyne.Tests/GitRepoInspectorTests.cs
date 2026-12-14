@@ -1,0 +1,241 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Cyberdyne.Hosting;
+using Cyberdyne.Mcp;
+using Cyberdyne.Storage;
+using Cyberdyne.Workflows;
+using Xunit;
+
+namespace Cyberdyne.Tests;
+
+public sealed class GitRepoInspectorTests
+{
+    [Fact]
+    public async Task GetDiffAsync_DiffsCommitsBranchesWorkingTreeAndFiltersPaths()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("src/app.cs", "Console.WriteLine(\"v1\");\n");
+        repo.WriteFile("docs/readme.md", "# v1\n");
+        var sha1 = repo.CommitAll("initial");
+
+        repo.RunGit("checkout", "-b", "feat/demo");
+        repo.WriteFile("src/app.cs", "Console.WriteLine(\"v1\");\nConsole.WriteLine(\"v2\");\n");
+        repo.WriteFile("docs/readme.md", "# v2\n");
+        var sha2 = repo.CommitAll("update app and docs");
+
+        var inspector = new GitRepoInspector();
+
+        // 1. Commit range diff with path filter
+        var rangeDiff = await inspector.GetDiffAsync(
+            repo.Root,
+            new GitDiffRequest(BaseRef: sha1, HeadRef: sha2, PathFilter: "src/*.cs"));
+
+        Assert.True(rangeDiff.Ok, rangeDiff.Error);
+        Assert.Equal("range", rangeDiff.Mode);
+        Assert.Single(rangeDiff.Files);
+        Assert.Equal("src/app.cs", rangeDiff.Files[0].Path);
+        Assert.Equal("modified", rangeDiff.Files[0].Status);
+        Assert.Equal(1, rangeDiff.Files[0].Additions);
+        Assert.Contains("+Console.WriteLine(\"v2\");", rangeDiff.Files[0].Patch, StringComparison.Ordinal);
+
+        // 2. Single commit diff
+        var commitDiff = await inspector.GetDiffAsync(repo.Root, new GitDiffRequest(Commit: sha2));
+        Assert.True(commitDiff.Ok, commitDiff.Error);
+        Assert.Equal("commit", commitDiff.Mode);
+        Assert.Equal(2, commitDiff.TotalFiles);
+
+        // 3. Working tree + untracked diff
+        repo.WriteFile("src/app.cs", "Console.WriteLine(\"v3\");\n");
+        repo.WriteFile("notes/new.txt", "hello untracked\n");
+        var wtDiff = await inspector.GetDiffAsync(repo.Root, new GitDiffRequest());
+        Assert.True(wtDiff.Ok, wtDiff.Error);
+        Assert.Equal("working_tree", wtDiff.Mode);
+        Assert.Contains(wtDiff.Files, f => f.Path == "src/app.cs" && f.Status == "modified");
+        Assert.Contains(wtDiff.Files, f => f.Path == "notes/new.txt" && f.Status == "untracked" && f.Patch.Contains("+hello untracked", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_ListsWorktreesBranchesAndDirtyState()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("a.txt", "hello\n");
+        repo.CommitAll("init");
+
+        var wtPath = Path.Combine(repo.ParentDir, "wt-feature");
+        repo.RunGit("worktree", "add", wtPath, "-b", "feat/wt");
+        File.WriteAllText(Path.Combine(wtPath, "a.txt"), "changed in worktree\n");
+        File.WriteAllText(Path.Combine(wtPath, "extra.txt"), "untracked\n");
+
+        var inspector = new GitRepoInspector();
+        var overview = await inspector.GetOverviewAsync(repo.Root);
+
+        Assert.True(overview.Ok, overview.Error);
+        Assert.Equal(2, overview.Worktrees.Count);
+        var linked = Assert.Single(overview.Worktrees, w => !w.IsMain);
+        Assert.Equal("feat/wt", linked.Branch);
+        Assert.True(linked.IsDirty);
+        Assert.Equal(1, linked.UnstagedCount);
+        Assert.Equal(1, linked.UntrackedCount);
+        Assert.Contains(overview.Branches, b => b.Name == "feat/wt");
+        Assert.NotEmpty(overview.RecentCommits);
+
+        // Diff the linked worktree directly
+        var linkedDiff = await inspector.GetDiffAsync(repo.Root, new GitDiffRequest(WorktreePath: wtPath));
+        Assert.True(linkedDiff.Ok, linkedDiff.Error);
+        Assert.Contains(linkedDiff.Files, f => f.Path == "a.txt" && f.Status == "modified");
+        Assert.Contains(linkedDiff.Files, f => f.Path == "extra.txt" && f.Status == "untracked");
+    }
+
+    [Fact]
+    public async Task GetDiffAsync_RejectsUnsafeRefAndForeignWorktree()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("a.txt", "hello\n");
+        repo.CommitAll("init");
+
+        var inspector = new GitRepoInspector();
+
+        var unsafeRef = await inspector.GetDiffAsync(repo.Root, new GitDiffRequest(BaseRef: "--output=evil", HeadRef: "HEAD"));
+        Assert.False(unsafeRef.Ok);
+        Assert.Contains("Invalid git ref", unsafeRef.Error, StringComparison.OrdinalIgnoreCase);
+
+        var foreign = await inspector.GetDiffAsync(repo.Root, new GitDiffRequest(WorktreePath: Path.GetTempPath()));
+        Assert.False(foreign.Ok);
+    }
+
+    [Fact]
+    public void MatchesFilter_SupportsGlobsSubstringsAndMultipleTokens()
+    {
+        Assert.True(GitRepoInspector.MatchesFilter("Mcp/GitTools.cs", "Mcp/"));
+        Assert.True(GitRepoInspector.MatchesFilter("Mcp/GitTools.cs", "**/*.cs"));
+        Assert.True(GitRepoInspector.MatchesFilter("wwwroot/app.css", "*.md, **/*.css"));
+        Assert.False(GitRepoInspector.MatchesFilter("Storage/GitRepoInspector.cs", "Mcp/**"));
+    }
+
+    [Fact]
+    public async Task GitTools_StatusAndDiff_ReturnStructuredJsonAndShareableUiUrl()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("src/main.cs", "var a = 1;\n");
+        var sha1 = repo.CommitAll("init");
+        repo.WriteFile("src/main.cs", "var a = 2;\n");
+        var sha2 = repo.CommitAll("change");
+
+        using var temp = TestDataRoot.Create();
+        var store = temp.CreateStore();
+        await store.CreateWorkspaceAsync("Git Demo", "git-demo", repo.Root);
+        var taskStore = temp.CreateTaskLeaseStore();
+        var inspector = new GitRepoInspector();
+        var endpoints = new CyberdyneEndpointOptions("http://localhost:9003");
+        var ctx = TestHttpContext.ContextFor("git-demo");
+
+        var statusJson = await GitTools.git_status(store, inspector, taskStore, endpoints, ctx, CancellationToken.None);
+        using (var statusDoc = JsonDocument.Parse(statusJson))
+        {
+            Assert.True(statusDoc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("http://localhost:9003/workspaces/git-demo/diff", statusDoc.RootElement.GetProperty("uiUrl").GetString());
+            Assert.Single(statusDoc.RootElement.GetProperty("worktrees").EnumerateArray());
+        }
+
+        var diffJson = await GitTools.git_diff(
+            store,
+            inspector,
+            taskStore,
+            endpoints,
+            ctx,
+            CancellationToken.None,
+            baseRef: sha1,
+            headRef: sha2,
+            pathFilter: "src/*.cs");
+        using (var diffDoc = JsonDocument.Parse(diffJson))
+        {
+            Assert.True(diffDoc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(1, diffDoc.RootElement.GetProperty("totalFiles").GetInt32());
+            var uiUrl = diffDoc.RootElement.GetProperty("uiUrl").GetString()!;
+            Assert.StartsWith("http://localhost:9003/workspaces/git-demo/diff?", uiUrl, StringComparison.Ordinal);
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(uiUrl).Query);
+            Assert.Equal(sha1, query["base"].ToString());
+            Assert.Equal(sha2, query["head"].ToString());
+            Assert.Equal("src/*.cs", query["path"].ToString());
+        }
+    }
+
+    private sealed class TempGitRepo : IDisposable
+    {
+        public string ParentDir { get; }
+        public string Root { get; }
+
+        private TempGitRepo(string parentDir, string root)
+        {
+            ParentDir = parentDir;
+            Root = root;
+        }
+
+        public static TempGitRepo Create()
+        {
+            var parent = Path.Combine(Path.GetTempPath(), $"cyberdyne-git-test-{Guid.NewGuid():N}");
+            var root = Path.Combine(parent, "repo");
+            Directory.CreateDirectory(root);
+            var repo = new TempGitRepo(parent, root);
+            repo.RunGit("init");
+            repo.RunGit("config", "user.email", "test@cyberdyne.local");
+            repo.RunGit("config", "user.name", "Cyberdyne Test");
+            return repo;
+        }
+
+        public void WriteFile(string relativePath, string content)
+        {
+            var full = Path.Combine(Root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, content);
+        }
+
+        public string CommitAll(string message)
+        {
+            RunGit("add", "-A");
+            RunGit("commit", "-m", message);
+            return RunGit("rev-parse", "HEAD").Trim();
+        }
+
+        public string RunGit(params string[] args)
+        {
+            using var p = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "git",
+                    WorkingDirectory = Root,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }
+            };
+            foreach (var a in args) p.StartInfo.ArgumentList.Add(a);
+            p.Start();
+            var stdout = p.StandardOutput.ReadToEnd();
+            var stderr = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {stderr}");
+            }
+
+            return stdout;
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (Directory.Exists(ParentDir))
+                {
+                    Directory.Delete(ParentDir, recursive: true);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+}

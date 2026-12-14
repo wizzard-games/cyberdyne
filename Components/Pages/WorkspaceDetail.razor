@@ -39,6 +39,9 @@ else
                     <a class="filter-pill @(ActiveTab == "worktrees" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "worktrees")">
                         Worktrees <span class="pill-count">@_counts.WorktreeCount</span>
                     </a>
+                    <a class="filter-pill @(ActiveTab == "diff" ? "active" : "")" href="@WorkspaceUiFormatting.DiffUrl(WorkspaceKey)">
+                        Diff
+                    </a>
                     <a class="filter-pill @(ActiveTab == "assets" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "assets")">
                         Assets <span class="pill-count">@_assetTotalCount</span>
                     </a>
@@ -72,6 +75,9 @@ else
                     break;
                 case "worktrees":
                     <WorkspaceWorktreesTab WorkspaceKey="@WorkspaceKey" Worktrees="@_worktrees" FilteredWorktrees="@FilteredWorktrees" SelectedFilter="@SelectedWorktreeFilter" SelectedWorktree="@_selectedWorktree" />
+                    break;
+                case "diff":
+                    <WorkspaceDiffTab Workspace="@_workspace" Tasks="@_tasks" />
                     break;
                 case "assets":
                     <WorkspaceAssetsTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" SelectedFilter="@SelectedAssetFilter" />
@@ -131,7 +137,7 @@ else
     private bool ShowCreateTask;
     private KnowledgeTagSort TagSort = KnowledgeTagSort.Name;
 
-    private bool IsTasksSection => ActiveTab is "tasks" or "inbox" or "worktrees" or "assets";
+    private bool IsTasksSection => ActiveTab is "tasks" or "inbox" or "worktrees" or "diff" or "assets";
     private bool IsKnowledgeSection => ActiveTab is "documents" or "knowledge" or "suggestions" or "tags" or "dead-links";
 
     protected override async Task OnParametersSetAsync()
@@ -185,8 +191,10 @@ else
 
     private void ParseQueryParameters()
     {
-        var tab = GetQueryParam("tab", "overview");
-        ActiveTab = tab is "inbox" or "overview" or "tasks" or "worktrees" or "assets" or "documents" or "knowledge" or "suggestions" or "tags" or "dead-links" or "setup" or "skills" or "settings" or "mcp"
+        var absUri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var isDiffRoute = absUri.AbsolutePath.TrimEnd('/').EndsWith("/diff", StringComparison.OrdinalIgnoreCase);
+        var tab = isDiffRoute ? "diff" : GetQueryParam("tab", "overview");
+        ActiveTab = tab is "inbox" or "overview" or "tasks" or "worktrees" or "diff" or "assets" or "documents" or "knowledge" or "suggestions" or "tags" or "dead-links" or "setup" or "skills" or "settings" or "mcp"
             ? tab
             : "overview";
         SearchQuery = GetQueryParam("search", "");

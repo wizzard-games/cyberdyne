@@ -1,0 +1,374 @@
+.diff-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.diff-share-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+}
+
+.diff-share-code {
+    max-width: 420px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    color: var(--cyan);
+    font-size: 0.78rem;
+}
+
+.diff-worktrees-strip {
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.diff-strip-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 10px;
+}
+
+.diff-worktree-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+}
+
+.diff-wt-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.diff-wt-card:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+}
+
+.diff-wt-card.active {
+    border-color: var(--accent-border);
+    background: var(--bg-active);
+}
+
+.diff-wt-top,
+.diff-wt-meta,
+.diff-wt-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.diff-wt-meta {
+    font-size: 0.78rem;
+    color: var(--ink-secondary);
+}
+
+.diff-ab {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.74rem;
+    color: var(--cyan);
+}
+
+.diff-controls-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    margin-bottom: 14px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.diff-controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+}
+
+.diff-controls-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.76rem;
+    color: var(--ink-secondary);
+}
+
+.diff-controls-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.diff-toggles,
+.diff-preset-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.diff-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--ink-secondary);
+    cursor: pointer;
+}
+
+.diff-active-wt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--cyan-soft);
+    border: 1px solid var(--cyan-border);
+    font-size: 0.78rem;
+    color: var(--ink);
+}
+
+.diff-summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.diff-summary-left,
+.diff-summary-stats {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 0.84rem;
+}
+
+.diff-stat-add {
+    font-family: "JetBrains Mono", monospace;
+    color: var(--state-approved-text);
+}
+
+.diff-stat-del {
+    font-family: "JetBrains Mono", monospace;
+    color: var(--state-changes-text);
+}
+
+.diff-layout {
+    display: grid;
+    grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+
+@media (max-width: 960px) {
+    .diff-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+.diff-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    max-height: 75vh;
+    overflow-y: auto;
+    position: sticky;
+    top: 12px;
+}
+
+.diff-file-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.diff-file-item:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+}
+
+.diff-file-item.selected {
+    background: var(--bg-active);
+    border-color: var(--accent-border);
+}
+
+.diff-file-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.76rem;
+}
+
+.diff-file-counts {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-size: 0.74rem;
+}
+
+.diff-status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.7rem;
+    font-weight: 700;
+    flex-shrink: 0;
+    background: var(--bg-subtle);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border);
+}
+
+.diff-status-badge.status-added,
+.diff-status-badge.status-untracked {
+    background: var(--state-approved-bg);
+    color: var(--state-approved-text);
+    border-color: var(--state-approved-border);
+}
+
+.diff-status-badge.status-deleted {
+    background: var(--state-changes-bg);
+    color: var(--state-changes-text);
+    border-color: var(--state-changes-border);
+}
+
+.diff-status-badge.status-modified {
+    background: var(--state-progress-bg);
+    color: var(--state-progress-text);
+    border-color: var(--state-progress-border);
+}
+
+.diff-status-badge.status-renamed,
+.diff-status-badge.status-copied {
+    background: var(--state-review-bg);
+    color: var(--state-review-text);
+    border-color: var(--state-review-border);
+}
+
+.diff-patches {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.diff-patch-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.diff-patch-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border);
+}
+
+.diff-patch-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.diff-patch-empty {
+    padding: 14px 16px;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.diff-code {
+    background: var(--bg-code);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    overflow-x: auto;
+    padding: 6px 0;
+}
+
+.diff-line {
+    padding: 0 12px;
+    white-space: pre;
+    min-height: 1.5em;
+}
+
+.diff-line.diff-add {
+    background: var(--state-approved-bg);
+    color: var(--state-approved-text);
+}
+
+.diff-line.diff-del {
+    background: var(--state-changes-bg);
+    color: var(--state-changes-text);
+}
+
+.diff-line.diff-hunk {
+    background: var(--cyan-soft);
+    color: var(--cyan);
+}
+
+.diff-line.diff-meta {
+    color: var(--muted);
+}
+
+.diff-line.diff-ctx {
+    color: var(--ink-secondary);
+}

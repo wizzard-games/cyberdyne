@@ -80,6 +80,7 @@ static async Task RunWebAsync(
     builder.Services.AddSingleton<WorkspaceSkillsService>();
     builder.Services.AddSingleton<ResourceChangeNotifier>();
     builder.Services.AddSingleton<TaskLeaseStore>();
+    builder.Services.AddSingleton<GitRepoInspector>();
     builder.Services.AddSingleton<McpActivityTracker>();
     builder.Services.AddSingleton<McpDiagnosticsStore>();
     builder.Services.AddSingleton<TrayStatusService>();

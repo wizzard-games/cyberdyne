@@ -16,6 +16,7 @@ public static class McpCatalog
     [
         typeof(WorkspaceTools),
         typeof(TaskWorkflowTools),
+        typeof(GitTools),
         typeof(McpAppUiTools)
     ];
 
