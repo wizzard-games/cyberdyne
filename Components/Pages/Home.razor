@@ -14,11 +14,11 @@
 @inject KnowledgeDocumentContentService Content
 @inject IJSRuntime JS
 
-<PageTitle>@(Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
-<div class="signal mail-shell @(Diff ? "diff-shell" : "") @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
+<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Diff ? "diff-shell" : "") @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
     <aside class="shell-side">
         <button class="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" data-sidebar>
             <Glyph Name="left" Size="16" />
@@ -55,6 +55,7 @@
             <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
+            <a href="@WorkspaceLink("worktrees")" title="Worktrees" aria-label="Worktrees" data-page="Worktrees" aria-current="@(Worktrees ? "page" : null)"><Glyph Name="branch" /><span>Worktrees</span></a>
             <a href="@WorkspaceLink("diff")" title="Diff" aria-label="Diff" data-page="Diff" aria-current="@(Diff ? "page" : null)"><Glyph Name="Diff" /><span>Diff</span></a>
         </nav>
         <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
@@ -79,6 +80,10 @@
             </section>
             <a class="local" href="/workspaces" title="Manage workspaces"><i class="dot"></i>Manage workspaces</a></div>
         }
+        else if (Worktrees)
+        {
+            <SectionOutlet SectionName="worktree-filters" />
+        }
         else if (Diff)
         {
             <SectionOutlet SectionName="diff-files" />
@@ -93,7 +98,7 @@
         }
     </aside>
     <div class="mail-main">
-        @if (!Diff)
+        @if (!Diff && !Worktrees)
         {
             <header class="bar top">
                 <div class="tools">
@@ -113,6 +118,10 @@
         @if (Problem is not null)
         {
             <div role="alert" class="warning">@Problem</div>
+        }
+        else if (Worktrees && Current is not null)
+        {
+            <WorkspaceWorktreesTab @key="Nav.Uri" Workspace="Current" />
         }
         else if (Diff && Current is not null)
         {

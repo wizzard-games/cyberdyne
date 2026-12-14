@@ -23,7 +23,7 @@ window.workspaceUI = (() => {
         if (button.dataset.dialog) document.getElementById(button.dataset.dialog).showModal();
         if (button.hasAttribute("data-dismiss")) button.closest("dialog").close();
         if (button.closest("[popover]")) button.closest("[popover]").hidePopover();
-        if (phone.matches && button.matches("a,.tree [data-file],.recent-items button")) setSidebar(true);
+        if (phone.matches && button.matches("a,.tree [data-file],.recent-items button,.wt-filter")) setSidebar(true);
         if (button.hasAttribute("data-copy")) copyFileValue(button);
     });
 
@@ -153,7 +153,7 @@ window.workspaceUI = (() => {
             const input = document.querySelector(".find input");
             if (input) {
                 event.preventDefault();
-                setSidebar(false);
+                if (!shell().matches(".worktrees-shell")) setSidebar(false);
                 input.focus();
             }
         } else if (event.key === "Escape" && phone.matches) setSidebar(true);

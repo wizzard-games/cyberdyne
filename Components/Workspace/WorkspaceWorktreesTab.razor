@@ -1,212 +1,201 @@
+@using Microsoft.AspNetCore.Components.Sections
 @using Cyberdyne.Workflows
 @using Cyberdyne.Workspaces
+@using static Cyberdyne.Components.Workspace.WorkspaceUiFormatting
 
-<div class="section-header">
-    <div>
-        <p class="eyebrow">Git Worktrees</p>
-        <h1>Worktrees</h1>
-        <p>Isolated git worktree checkouts and branches bound to agent tasks and TTL leases.</p>
-    </div>
-</div>
-
-<div class="tasks-toolbar">
-    <div class="filter-pills" role="navigation" aria-label="Filter worktrees by lease status">
-        <a class="filter-pill @(string.IsNullOrEmpty(SelectedFilter) ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "")">
-            All <span class="pill-count">@Worktrees.Count</span>
-        </a>
-        <a class="filter-pill @(SelectedFilter == "active" ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "active")">
-            Active Lease <span class="pill-count">@Worktrees.Count(w => !string.IsNullOrWhiteSpace(w.LeaseHolder) && !w.LeaseExpired)</span>
-        </a>
-        <a class="filter-pill @(SelectedFilter == "expired" ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "expired")">
-            Expired Lease <span class="pill-count">@Worktrees.Count(w => w.LeaseExpired)</span>
-        </a>
-        <a class="filter-pill @(SelectedFilter == "unleased" ? "active" : "")" href="@WorkspaceUiFormatting.WorktreeFilterUrl(WorkspaceKey, "unleased")">
-            Unleased <span class="pill-count">@Worktrees.Count(w => string.IsNullOrWhiteSpace(w.LeaseHolder))</span>
-        </a>
-    </div>
-</div>
-
-<div class="master-detail">
-    <div class="data-table-panel">
-        @if (FilteredWorktrees.Count == 0)
-        {
-            <div style="padding: 24px 20px;">
-                <p class="empty">
-                    @(string.IsNullOrEmpty(SelectedFilter)
-                        ? "No worktrees or branches are currently bound to tasks in this workspace."
-                        : "No worktrees match this lease filter.")
-                </p>
-            </div>
-        }
-        else
-        {
-            <div class="data-table-scroll">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Branch</th>
-                            <th>Task</th>
-                            <th>State</th>
-                            <th>Lease</th>
-                            <th>Commits</th>
-                            <th>Updated</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var wt in FilteredWorktrees)
-                        {
-                            var isSelected = SelectedWorktree?.TaskId == wt.TaskId;
-                            <tr class="@(isSelected ? "selected" : "")">
-                                <td class="col-nowrap">
-                                    <a class="table-row-link" href="@WorkspaceUiFormatting.WorktreeDetailUrl(WorkspaceKey, wt.TaskId, SelectedFilter)">
-                                        <span class="branch-chip">@WorkspaceUiFormatting.TextOrDash(wt.Branch)</span>
-                                    </a>
-                                </td>
-                                <td>
-                                    <a class="table-row-link" href="@WorkspaceUiFormatting.WorktreeDetailUrl(WorkspaceKey, wt.TaskId, SelectedFilter)">@wt.Title</a>
-                                    <div class="table-row-sub">
-                                        <code>@wt.TaskId</code>
-                                        @if (!string.IsNullOrWhiteSpace(wt.AgentKey))
-                                        {
-                                            <span class="badge agent">@wt.AgentKey</span>
-                                        }
-                                    </div>
-                                </td>
-                                <td class="col-nowrap">
-                                    <span class="state-pill state-@wt.State">@TaskSignOffRules.FormatState(wt.State)</span>
-                                </td>
-                                <td class="col-nowrap">
-                                    @if (wt.LeaseExpired)
-                                    {
-                                        <span class="status-pill danger">Expired</span>
-                                    }
-                                    else if (!string.IsNullOrWhiteSpace(wt.LeaseHolder))
-                                    {
-                                        <span class="status-pill ok" title="@wt.LeaseHolder">@WorkspaceUiFormatting.ShortActor(wt.LeaseHolder)</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="muted">Unleased</span>
-                                    }
-                                </td>
-                                <td class="col-mono">
-                                    @if (!string.IsNullOrWhiteSpace(wt.BaseSha) || !string.IsNullOrWhiteSpace(wt.HeadSha))
-                                    {
-                                        <span>@WorkspaceUiFormatting.ShortSha(wt.BaseSha) &rarr; @WorkspaceUiFormatting.ShortSha(wt.HeadSha)</span>
-                                    }
-                                    else
-                                    {
-                                        <span>-</span>
-                                    }
-                                </td>
-                                <td class="col-mono">@WorkspaceUiFormatting.ShortDate(wt.UpdatedAt)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-    </div>
-
-    @if (SelectedWorktree is not null)
-    {
-        var wt = SelectedWorktree;
-        var pathDomId = $"wt-path-{WorkspaceUiFormatting.SanitizeDomId(wt.TaskId)}";
-        <aside class="task-inspector" aria-label="Worktree detail">
-            <div class="inspector-header">
-                <div>
-                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <span class="state-pill state-@wt.State">@TaskSignOffRules.FormatState(wt.State)</span>
-                        @if (!string.IsNullOrWhiteSpace(wt.AgentKey))
-                        {
-                            <span class="badge agent">@wt.AgentKey</span>
-                        }
-                        @if (wt.LeaseExpired)
-                        {
-                            <span class="status-pill danger">Lease expired</span>
-                        }
-                        else if (!string.IsNullOrWhiteSpace(wt.LeaseHolder))
-                        {
-                            <span class="status-pill ok">Active lease</span>
-                        }
-                    </div>
-                    <h2>@WorkspaceUiFormatting.TextOrDash(wt.Branch)</h2>
-                    <code>@wt.TaskId</code>
-                </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(WorkspaceKey, taskId: wt.TaskId)">View Diff &rarr;</a>
-                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, wt.TaskId)">Open Task &rarr;</a>
-                </div>
-            </div>
-
-            <div class="inspector-section">
-                <h4>Checkout Path</h4>
-                <div class="wt-path-row">
-                    <code id="@pathDomId">@WorkspaceUiFormatting.TextOrDash(wt.WorktreePath)</code>
-                    @if (!string.IsNullOrWhiteSpace(wt.WorktreePath))
-                    {
-                        <button type="button" class="secondary-button btn-sm" data-copy-target="@pathDomId">Copy</button>
-                    }
-                </div>
-            </div>
-
-            <div class="inspector-section">
-                <h4>Binding &amp; Lease</h4>
-                <dl class="kv-grid">
-                    <dt>Task</dt>
-                    <dd><a href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, wt.TaskId)">@wt.Title</a></dd>
-                    <dt>Branch</dt>
-                    <dd><span class="branch-chip">@WorkspaceUiFormatting.TextOrDash(wt.Branch)</span></dd>
-                    <dt>Commits</dt>
-                    <dd><code>@WorkspaceUiFormatting.ShortSha(wt.BaseSha)</code> &rarr; <code>@WorkspaceUiFormatting.ShortSha(wt.HeadSha)</code></dd>
-                    <dt>Lease Holder</dt>
-                    <dd>
-                        @if (string.IsNullOrWhiteSpace(wt.LeaseHolder))
-                        {
-                            <span class="muted">Unleased</span>
-                        }
-                        else
-                        {
-                            <code>@wt.LeaseHolder</code>
-                        }
-                    </dd>
-                    <dt>Lease Expires</dt>
-                    <dd>@WorkspaceUiFormatting.DateOrDash(wt.LeaseExpiresAt)</dd>
-                    <dt>Updated</dt>
-                    <dd>@wt.UpdatedAt.ToString("u")</dd>
-                </dl>
-
-                @if (!string.IsNullOrWhiteSpace(wt.LeaseHolder))
+<SectionContent SectionName="worktree-filters">
+    <div class="rail mailbox">
+        <section>
+            @foreach (var filter in Filters)
+            {
+                if (filter.Key is "" or "active")
                 {
-                    <form method="post" action="@WorkspaceUiFormatting.TaskForceReleaseAction(WorkspaceKey, wt.TaskId)" data-enhance="false" style="margin-top:8px;">
-                        <AntiforgeryToken />
-                        <button type="submit" class="danger-button btn-sm">Force Release Lease</button>
-                    </form>
+                    <div class="caps">@(filter.Key == "" ? "Worktrees" : "Leases")</div>
                 }
-            </div>
-        </aside>
+                <button class="wt-filter" aria-pressed="@(_filter == filter.Key)" title="@filter.Label"
+                        @onclick="() => FilterAsync(filter.Key)">
+                    <Glyph Name="@filter.Icon" Size="16" /><span>@filter.Label</span>
+                    <small>@_rows.Count(filter.Match)</small>
+                </button>
+            }
+        </section>
+        <a class="local" href="@TabUrl(Workspace.Key, "tasks")"><Glyph Name="Review" />Task board</a>
+    </div>
+</SectionContent>
+
+<div class="worktree-board">
+    <header>
+        <h1>Worktrees</h1><small class="count">@_visible.Count</small>
+        <label class="find"><Glyph Name="search" />
+            <input type="search" aria-label="Search Worktrees" placeholder="Find branch, Task or path…"
+                   @bind="_search" @bind:event="oninput" @bind:after="() => FilterAsync(_filter)" /><kbd>/</kbd>
+        </label>
+        <button class="refresh" title="Refresh Git and Task status" disabled="@_loading" @onclick="() => RefreshAsync()"><Glyph Name="refresh" /></button>
+    </header>
+    @if (_warning is not null) { <p class="warning">@_warning</p> }
+    @if (_loading)
+    {
+        <div class="empty" role="status">Checking Worktrees…</div>
+    }
+    else if (_visible.Count == 0)
+    {
+        <div class="empty">No matching Worktrees.
+            <button @onclick='() => { _search = ""; return FilterAsync(""); }'>Clear filters</button>
+        </div>
     }
     else
     {
-        <div class="detail-empty">
-            Select a worktree from the table to inspect its checkout path, branch commits, and lease status.
+        <div class="comparison">
+            <table aria-label="Worktree comparisons">
+                <thead>
+                    <tr>
+                        <th>Branch / HEAD</th>
+                        <th title="Commits relative to the primary checkout">Against @_baseline</th>
+                        <th>Task</th>
+                        <th>Working tree</th>
+                        <th>Changes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var row in _visible)
+                {
+                    <tr @key="row" class="@(row == _selected ? "chosen" : "")" @onclick="() => SelectAsync(row)">
+                        <td>
+                            <button class="branch" title="@row.Branch" aria-pressed="@(row == _selected)">
+                                <Glyph Name="branch" Size="16" /><code>@row.Branch</code>
+                            </button>
+                            <div class="meta">
+                                <code>@ShortSha(row.Git?.HeadSha ?? row.Task?.Worktree?.HeadSha)</code>
+                                @if (row.Comparison?.CommitDate is { } date) { <small>@date</small> }
+                                @if (row.Drift) { <small class="gold" title="Checkout differs from the recorded Task HEAD">HEAD drift</small> }
+                            </div>
+                        </td>
+                        <td>
+                            @if (row.Comparison is { Ahead: int ahead, Behind: int behind } comparison)
+                            {
+                                <div class="distance" style="@GraphStyle(comparison)">
+                                    @if (behind > 0) { <i class="behind"></i> }
+                                    @if (ahead > 0) { <i class="ahead"></i> }
+                                    @if (behind + ahead == 0) { <i class="synced"></i> }
+                                </div>
+                                <div class="offset">
+                                    @if (behind > 0) { <code class="gold">↓ @behind behind</code> }
+                                    @if (ahead > 0) { <code class="green">↑ @ahead ahead</code> }
+                                    @if (ahead + behind == 0) { <code class="blue">In sync</code> }
+                                </div>
+                            }
+                            else { <small>Unavailable</small> }
+                        </td>
+                        <td>
+                            @if (row.Task is { } task)
+                            {
+                                <a class="task-link" href="@TaskDetailUrl(Workspace.Key, task.TaskId)" title="@task.Title" @onclick:stopPropagation>
+                                    <span class="status @task.State">@TaskSignOffRules.FormatState(task.State)</span>
+                                    <small>@task.Title</small>
+                                </a>
+                                @if (task.HasExpiredLease) { <small class="gold">Expired lease</small> }
+                            }
+                            else if (row.Git?.IsMain == true) { <span class="status blue">Primary</span> }
+                            else { <span class="status muted">No Task</span> }
+                        </td>
+                        <td><span class="status @(row.Git is { StatusAvailable: true, IsDirty: false } ? "green" : "gold")">@row.Status</span></td>
+                        <td>
+                            @if (DiffLink(row) is { } url)
+                            {
+                                <a class="diff-action" href="@url" title="@(row.Git?.IsDirty == true ? "Diff local changes" : "Diff latest commit")" @onclick:stopPropagation>
+                                    Diff <Glyph Name="external" Size="14" />
+                                </a>
+                            }
+                            else { <small>—</small> }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
         </div>
+        @if (_selected is { } selected)
+        {
+            <section class="details" @key="selected" style="--table-size:@(_visible.Count * 76)px">
+                <div>
+                    <div class="bar">
+                        <h2><Glyph Name="branch" /> @selected.Branch</h2>
+                        @if (selected.Path is not null)
+                        {
+                            <button class="copy" data-copy-target="wt-path">Copy path</button>
+                        }
+                    </div>
+                    <code class="path" id="wt-path">@selected.Path</code>
+                    @if (selected.Task is { } linked)
+                    {
+                        <div class="binding">
+                            <div class="bar">
+                                <span class="status @linked.State">@TaskSignOffRules.FormatState(linked.State)</span>
+                                <a href="@TaskDetailUrl(Workspace.Key, linked.TaskId)">Open Task <Glyph Name="external" Size="14" /></a>
+                            </div>
+                            <strong>@linked.Title</strong>
+                            <code>@linked.TaskId</code>
+                            @if (linked.Worktree is { } binding)
+                            {
+                                <div class="meta">
+                                    <code>@ShortSha(binding.BaseSha) → @ShortSha(binding.HeadSha)</code>
+                                    @if (binding.HeadSha != binding.BaseSha)
+                                    {
+                                        <a href="@DiffUrl(Workspace.Key, taskId: linked.TaskId)">Task Diff</a>
+                                    }
+                                </div>
+                            }
+                            <small>Updated @ShortDate(linked.UpdatedAt) · @(linked.Lease?.AgentKey ?? linked.RequiredAgentKey ?? "Any agent")</small>
+                            @if (linked.Lease is { } lease)
+                            {
+                                <small>@lease.Holder · @(lease.IsExpired ? "Expired" : "Expires") @DateOrDash(lease.ExpiresAt)</small>
+                                <form method="post" action="@TaskForceReleaseAction(Workspace.Key, linked.TaskId)" data-enhance="false">
+                                    <AntiforgeryToken />
+                                    <button type="submit" class="release">Force release lease</button>
+                                </form>
+                            }
+                            else { <small>Unleased</small> }
+                        </div>
+                    }
+                    else { <p>@(selected.Git?.IsMain == true ? "Primary checkout" : "No linked Task")</p> }
+                </div>
+                <div>
+                    @if (selected.Comparison?.Preview() is null)
+                    {
+                        <p>No Git preview available for this checkout.</p>
+                    }
+                    else if (_files is null)
+                    {
+                        <p role="status">Loading changed files…</p>
+                    }
+                    else if (!_files.Ok) { <p role="alert">@_files.Error</p> }
+                    else
+                    {
+                        <div class="bar">
+                            <strong>@(selected.Git?.IsDirty == true ? "Uncommitted changes" : "Files in latest commit") <small>@_files.TotalFiles</small></strong>
+                            <code>@ShortSha(selected.Git?.HeadSha)</code>
+                        </div>
+                        @foreach (var file in _files.Files.Take(_limit))
+                        {
+                            var total = (long)file.Additions + file.Deletions;
+                            <a class="change" href="@DiffLink(selected, file.Path)" title="@file.Path">
+                                <Glyph Name="file" Size="15" /><span>@file.Path</span>
+                                @if (file.IsBinary) { <small>Binary</small> }
+                                else if (total == 0) { <small>@file.Status</small> }
+                                else
+                                {
+                                    <code class="green">+@file.Additions</code><code class="red">−@file.Deletions</code>
+                                    <i class="meter" style="--added:@(100L * file.Additions / total)%"></i>
+                                }
+                                <Glyph Name="right" Size="14" />
+                            </a>
+                        }
+                        @if (_files.TotalFiles > _limit)
+                        {
+                            <button class="more" @onclick="() => _limit += 24">Show more files</button>
+                        }
+                    }
+                </div>
+            </section>
+        }
     }
 </div>
-
-@code {
-    [Parameter, EditorRequired]
-    public string WorkspaceKey { get; set; } = "";
-
-    [Parameter, EditorRequired]
-    public IReadOnlyList<WorktreeTaskSummary> Worktrees { get; set; } = [];
-
-    [Parameter, EditorRequired]
-    public IReadOnlyList<WorktreeTaskSummary> FilteredWorktrees { get; set; } = [];
-
-    [Parameter]
-    public string SelectedFilter { get; set; } = "";
-
-    [Parameter]
-    public WorktreeTaskSummary? SelectedWorktree { get; set; }
-}

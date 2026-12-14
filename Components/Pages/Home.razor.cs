@@ -26,6 +26,7 @@ public partial class Home
     private string Tab = "", Filter = "", MailSearch = "", Preferred = "";
     private string? Last, Problem, ReturnUrl;
     private bool Compact, DirectoryPage;
+    private bool Worktrees => Tab == "worktrees";
     private bool Diff => Tab == "diff";
     private bool Inbox => Tab == "inbox";
     private bool Knowledge => Tab is "documents" or "knowledge";
@@ -54,7 +55,7 @@ public partial class Home
     ];
     private static readonly (string,string)[] Links =
     [
-        ("overview","Overview"),("tasks","Tasks"),("worktrees","Worktrees"),("assets","Assets"),
+        ("overview","Overview"),("tasks","Tasks"),("assets","Assets"),
         ("suggestions","Suggestions"),("tags","Tags"),("dead-links","Dead links"),("setup","MCP setup")
     ];
     private static readonly string[] Icons = ["layers","triangle","hex","orbit"];
