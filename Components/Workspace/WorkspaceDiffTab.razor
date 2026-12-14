@@ -8,426 +8,386 @@
 @inject TaskLeaseStore TaskLeases
 @inject NavigationManager Navigation
 
-<div class="section-header diff-header">
-    <div>
-        <p class="eyebrow">Read-Only Git Inspector</p>
-        <h1>Git Diff &amp; Worktrees</h1>
-        <p>Compare any commits, branches, tags, or linked worktrees with path/glob filtering, Knowledge rules, and inline review comments.</p>
-    </div>
-    <div class="diff-share-row">
-        <code id="diff-share-url" class="diff-share-code">@Navigation.Uri</code>
-        <button type="button" class="secondary-button btn-sm" data-copy-target="diff-share-url">Copy URL</button>
-    </div>
-</div>
+@inject IJSRuntime JS
+@using Microsoft.AspNetCore.Components.Sections
+@implements IDisposable
 
-@if (_overview is { Ok: true } overview && overview.Worktrees.Count > 0)
-{
-    <section class="diff-worktrees-strip" aria-label="Registered git worktrees">
-        <div class="diff-strip-label">Worktrees (@overview.Worktrees.Count)</div>
-        <div class="diff-worktree-cards">
-            @foreach (var wt in overview.Worktrees)
-            {
-                var boundTask = GitTools.FindBoundTask(Tasks, wt);
-                var isSelectedWt = (!wt.IsMain && string.Equals(wt.Path, _worktreePath, StringComparison.OrdinalIgnoreCase))
-                    || (wt.IsMain && string.IsNullOrWhiteSpace(_worktreePath) && string.IsNullOrWhiteSpace(_baseRef) && string.IsNullOrWhiteSpace(_headRef) && string.IsNullOrWhiteSpace(_commit));
-                var isOrphaned = !wt.IsMain && (boundTask is null || boundTask.State == TaskLeaseStates.Completed);
-                var submittedHead = boundTask?.Worktree?.HeadSha;
-                var headDrifted = !string.IsNullOrWhiteSpace(submittedHead)
-                    && !string.IsNullOrWhiteSpace(wt.HeadSha)
-                    && !wt.HeadSha.StartsWith(submittedHead, StringComparison.OrdinalIgnoreCase)
-                    && !submittedHead.StartsWith(wt.HeadSha, StringComparison.OrdinalIgnoreCase);
-
-                <div class="diff-wt-card @(isSelectedWt ? "active" : "")">
-                    <div class="diff-wt-top">
-                        <span class="branch-chip">@(wt.Branch ?? (wt.IsDetached ? "detached" : "HEAD"))</span>
-                        @if (wt.IsMain)
-                        {
-                            <span class="badge">main</span>
-                        }
-                        @if (wt.IsDirty)
-                        {
-                            <span class="status-pill warn" title="Staged: @wt.StagedCount, Unstaged: @wt.UnstagedCount, Untracked: @wt.UntrackedCount">
-                                dirty @(wt.StagedCount + wt.UnstagedCount + wt.UntrackedCount)
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="status-pill ok">clean</span>
-                        }
-                        @if (wt.Ahead > 0 || wt.Behind > 0)
-                        {
-                            <span class="diff-ab">+@wt.Ahead/-@wt.Behind</span>
-                        }
-                        @if (headDrifted)
-                        {
-                            <span class="status-pill danger" title="Live HEAD differs from submitted Task headSha">drifted</span>
-                        }
-                        @if (isOrphaned)
-                        {
-                            <span class="status-pill danger" title="No active Task is bound to this worktree">orphaned</span>
-                        }
-                    </div>
-                    <div class="diff-wt-meta">
-                        <code title="@wt.Path">@ShortPath(wt.Path)</code>
-                        @if (boundTask is not null)
-                        {
-                            <a href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, boundTask.TaskId)">@boundTask.TaskId</a>
-                        }
-                    </div>
-                    <div class="diff-wt-actions">
-                        <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key, worktreePath: wt.IsMain ? null : wt.Path, pathFilter: _pathFilter)">Working tree</a>
-                        @if (!wt.IsMain && !string.IsNullOrWhiteSpace(wt.Branch) && !string.IsNullOrWhiteSpace(MainBranchName) && !string.Equals(wt.Branch, MainBranchName, StringComparison.Ordinal))
-                        {
-                            <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key, baseRef: MainBranchName, headRef: wt.Branch, mergeBase: true, pathFilter: _pathFilter)">vs @MainBranchName</a>
-                        }
-                    </div>
-                </div>
-            }
-        </div>
-    </section>
-}
-
-<form class="diff-controls-panel" @onsubmit="ApplyControls" @onsubmit:preventDefault>
-    <div class="diff-controls-grid">
-        <label>
-            <span>Base ref</span>
-            <input type="text" list="git-refs-list" @bind="_baseRef" placeholder="e.g. main or SHA (blank = working tree)" />
-        </label>
-        <label>
-            <span>Head ref</span>
-            <input type="text" list="git-refs-list" @bind="_headRef" placeholder="e.g. HEAD, branch, or SHA" />
-        </label>
-        <label>
-            <span>Single commit</span>
-            <input type="text" list="git-commits-list" @bind="_commit" placeholder="Optional commit SHA" />
-        </label>
-        <label>
-            <span>Path / glob filter</span>
-            <input type="text" @bind="_pathFilter" placeholder="e.g. Mcp/**, *.md" />
-        </label>
-    </div>
-
-    <div class="diff-controls-footer">
-        <div class="diff-toggles">
-            <label class="diff-check"><input type="checkbox" @bind="_mergeBase" /> <span>Merge-base (<code>...</code>)</span></label>
-            <label class="diff-check"><input type="checkbox" @bind="_stagedOnly" /> <span>Staged only</span></label>
-            @if (!string.IsNullOrWhiteSpace(_worktreePath))
-            {
-                <span class="diff-active-wt">
-                    Worktree: <code>@ShortPath(_worktreePath)</code>
-                    <button type="button" class="ghost-button btn-sm" @onclick="ClearWorktree">×</button>
-                </span>
-            }
-            @if (!string.IsNullOrWhiteSpace(_taskId))
-            {
-                <span class="diff-active-wt">
-                    Task: <a href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, _taskId)"><code>@_taskId</code></a>
-                </span>
-            }
-        </div>
-
-        <div class="diff-preset-pills">
-            <button type="button" class="filter-pill @(string.IsNullOrWhiteSpace(_pathFilter) ? "active" : "")" @onclick="@(() => ApplyQuickFilter(""))">All files</button>
-            <button type="button" class="filter-pill @(_pathFilter == "**/*.cs, **/*.razor, **/*.css" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("**/*.cs, **/*.razor, **/*.css"))">Code</button>
-            <button type="button" class="filter-pill @(_pathFilter == "**/*.md" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("**/*.md"))">Knowledge (.md)</button>
-            <button type="button" class="filter-pill @(_pathFilter == "*Test*" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("*Test*"))">Tests</button>
-            <button type="submit" class="button btn-sm">Compare</button>
-            <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key)">Reset</a>
-        </div>
-    </div>
-
-    <datalist id="git-refs-list">
-        @if (_overview is { Ok: true } ov)
-        {
-            @foreach (var b in ov.Branches)
-            {
-                <option value="@b.Name">@b.Name (@b.Sha)</option>
-            }
-            @foreach (var t in ov.Tags)
-            {
-                <option value="@t.Name">tag: @t.Name (@t.Sha)</option>
-            }
-            @foreach (var c in ov.RecentCommits)
-            {
-                <option value="@c.Sha">@c.Sha — @c.Subject</option>
-            }
-        }
-    </datalist>
-    <datalist id="git-commits-list">
-        @if (_overview is { Ok: true } ovc)
-        {
-            @foreach (var c in ovc.RecentCommits)
-            {
-                <option value="@c.Sha">@c.Sha — @c.Subject</option>
-            }
-        }
-    </datalist>
-</form>
-
-@if (_matchedRules.Count > 0)
-{
-    <section class="diff-rules-strip" aria-label="Matched Knowledge path rules">
-        <div class="diff-strip-label">Matched Knowledge Rules / Agent CODEOWNERS (@_matchedRules.Count)</div>
-        <div class="diff-rules-list">
-            @foreach (var rule in _matchedRules)
-            {
-                var patternFilter = string.Join(", ", rule.Patterns);
-                <div class="diff-rule-card">
-                    <div class="diff-rule-top">
-                        <a class="diff-rule-title" href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, rule.DocumentId)">@rule.Title</a>
-                        <span class="badge">@rule.MatchedFiles.Count file@(WorkspaceUiFormatting.Plural(rule.MatchedFiles.Count))</span>
-                        @if (!string.IsNullOrWhiteSpace(rule.ReviewPolicy))
-                        {
-                            <span class="status-pill @(string.Equals(rule.ReviewPolicy, "human", StringComparison.OrdinalIgnoreCase) ? "warn" : "ok")">
-                                review: @rule.ReviewPolicy
-                            </span>
-                        }
-                        <button type="button" class="secondary-button btn-sm" @onclick="@(() => ApplyQuickFilter(patternFilter))">
-                            Filter files
-                        </button>
-                    </div>
-                    @if (!string.IsNullOrWhiteSpace(rule.AgentPrompt))
-                    {
-                        <p class="diff-rule-prompt">@rule.AgentPrompt</p>
-                    }
-                    <div class="diff-rule-patterns">
-                        @foreach (var pattern in rule.Patterns)
-                        {
-                            <code>@pattern</code>
-                        }
-                    </div>
-                </div>
-            }
-        </div>
-    </section>
-}
-
-@if (_comments.Count > 0 || !string.IsNullOrWhiteSpace(_reviewStatusMessage))
-{
-    var formattedFeedback = FormattedReviewFeedback;
-    <section class="diff-review-tray" aria-label="Inline review comments">
-        <div class="diff-review-tray-top">
-            <div class="diff-review-tray-title">
-                <strong>Review Comments</strong>
-                <span class="badge agent">@_comments.Count</span>
-                @if (!string.IsNullOrWhiteSpace(_reviewStatusMessage))
-                {
-                    <span class="status-pill @(_reviewStatusError ? "danger" : "ok")">@_reviewStatusMessage</span>
-                }
-            </div>
-            <div class="diff-review-tray-actions">
-                @if (_comments.Count > 0)
-                {
-                    <button type="button" class="secondary-button btn-sm" data-copy-target="diff-review-prompt-text">Copy Review Prompt</button>
-                    @if (ReviewableTasks.Count > 0)
-                    {
-                        <select class="diff-task-select" @bind="_selectedReviewTaskId" aria-label="Target task awaiting review">
-                            @foreach (var task in ReviewableTasks)
-                            {
-                                <option value="@task.TaskId">@task.TaskId — @task.Title</option>
-                            }
-                        </select>
-                        <button type="button" class="button btn-sm" disabled="@_submittingReview" @onclick="SubmitChangesRequestedAsync">
-                            @(_submittingReview ? "Sending..." : "Request Changes on Task")
-                        </button>
-                    }
-                    <button type="button" class="ghost-button btn-sm" @onclick="ClearAllComments">Clear all</button>
-                }
-            </div>
-        </div>
-        @if (_comments.Count > 0)
-        {
-            <pre id="diff-review-prompt-text" class="diff-review-preview">@formattedFeedback</pre>
-        }
-    </section>
-}
-
-@if (_loading)
-{
-    <div class="panel"><p class="muted">Inspecting git repository...</p></div>
-}
-else if (_diff is null || !_diff.Ok)
-{
-    <div class="panel">
-        <p class="eyebrow">Git Error</p>
-        <p class="muted">@(_diff?.Error ?? "Unable to compute diff.")</p>
-    </div>
-}
-else
-{
-    <div class="diff-summary-bar">
-        <div class="diff-summary-left">
-            <span class="badge">@_diff.Mode</span>
-            @if (!string.IsNullOrWhiteSpace(_diff.BaseRef) || !string.IsNullOrWhiteSpace(_diff.HeadRef))
-            {
-                <code>@(_diff.BaseRef ?? "HEAD")</code>
-                <span class="muted">@(_mergeBase ? "..." : "..")</span>
-                <code>@(_diff.HeadRef ?? "WORKING_TREE")</code>
-            }
-            @if (!string.IsNullOrWhiteSpace(_diff.PathFilter))
-            {
-                <span class="muted">filter: <code>@_diff.PathFilter</code></span>
-            }
-        </div>
-        <div class="diff-summary-stats">
-            <span><strong>@_diff.TotalFiles</strong> file@(WorkspaceUiFormatting.Plural(_diff.TotalFiles))</span>
-            <span class="diff-stat-add">+@_diff.TotalAdditions</span>
-            <span class="diff-stat-del">-@_diff.TotalDeletions</span>
-            @if (_diff.Truncated)
-            {
-                <span class="status-pill warn">Truncated</span>
-            }
-        </div>
-    </div>
-
-    @if (_diff.Files.Count == 0)
+<SectionContent SectionName="diff-files">
+    @if (_diff is { Ok: true })
     {
-        <div class="panel">
-            <p class="empty">No changed files match this comparison@(string.IsNullOrWhiteSpace(_diff.PathFilter) ? "" : $" and filter '{_diff.PathFilter}'").</p>
+        <DiffFileTree Files="_diff.Files" Selected="_index" Viewed="_viewed" Comments="_comments" Select="SelectAsync" />
+    }
+</SectionContent>
+
+<div class="review">
+    <header class="compare">
+        <strong>Diff</strong>
+        <button class="refs" title="Choose refs, commits or Worktrees" @onclick="CompareAsync">
+            <Glyph Name="branch" /><code>@Comparison</code><Glyph Name="down" Size="14" />
+        </button>
+        @if (_diff is { Ok: true } summary)
+        {
+            <small class="total">@summary.TotalFiles files</small>
+            <span class="total">@Stats(summary.TotalAdditions, summary.TotalDeletions)</span>
+        }
+        <div class="spacer"></div>
+        <button title="Review comments and Knowledge rules" @onclick="ShowReviewAsync">
+            <Glyph Name="Review" /> @_comments.Count
+        </button>
+        <div class="modes">
+            <button aria-pressed="@(!_split)" @onclick="() => SetSplit(false)">Unified</button>
+            <button aria-pressed="@_split" @onclick="() => SetSplit(true)">Split</button>
         </div>
+    </header>
+    @if (_loading)
+    {
+        <div class="empty" role="status">Loading changed files…</div>
+    }
+    else if (_diff is not { Ok: true })
+    {
+        <div class="empty" role="alert">@_diff?.Error</div>
+    }
+    else if (_diff.Files.Count == 0)
+    {
+        <div class="empty">No changes in this comparison. <button @onclick="CompareAsync">Choose refs or a Worktree</button></div>
     }
     else
     {
-        <div class="diff-layout">
-            <aside class="diff-file-list" aria-label="Changed files">
-                <button type="button" class="diff-file-item @(string.IsNullOrWhiteSpace(_selectedFile) ? "selected" : "")" @onclick="@(() => _selectedFile = null)">
-                    <span class="diff-file-name">All changed files (@_diff.Files.Count)</span>
-                </button>
-                @foreach (var file in _diff.Files)
-                {
-                    var isSelected = string.Equals(_selectedFile, file.Path, StringComparison.Ordinal);
-                    var commentCount = _comments.Count(c => string.Equals(c.FilePath, file.Path, StringComparison.Ordinal));
-                    <button type="button" class="diff-file-item @(isSelected ? "selected" : "")" @onclick="@(() => _selectedFile = file.Path)">
-                        <span class="diff-status-badge status-@file.Status">@StatusChar(file.Status)</span>
-                        <span class="diff-file-name" title="@file.Path">@file.Path</span>
-                        @if (commentCount > 0)
+        var file = _patch ?? _diff.Files[_index];
+        var total = (long)file.Additions + file.Deletions;
+        <div class="filebar">
+            <button class="filename" title="@file.Path — Add file comment" @onclick="() => OpenComposer(file.Path, -1, null, null)">
+                @if (file.OldPath is not null) { <small>@file.OldPath →</small> }
+                <small>@Folder(file.Path)</small><strong>@Path.GetFileName(file.Path)</strong>
+            </button>
+            @Stats(file.Additions, file.Deletions)
+            @if (total > 0)
+            {
+                <span class="meter" style="--added:@(100L * file.Additions / total)%"></span>
+            }
+            <div class="spacer"></div>
+            <button title="Previous file (K)" data-diff-key="k" disabled="@(_index == 0)" @onclick="() => SelectAsync(_index - 1)"><Glyph Name="left" /></button>
+            <small>@(_index + 1) / @_diff.Files.Count</small>
+            <button title="Next file (J)" data-diff-key="j" disabled="@(_index == _diff.Files.Count - 1)" @onclick="() => SelectAsync(_index + 1)"><Glyph Name="right" /></button>
+            <button class="viewed" data-diff-key="v" aria-pressed="@_viewed.Contains(_index)" title="Toggle viewed (V)" @onclick="ToggleViewed">
+                <Glyph Name="check" /> @(_viewed.Contains(_index) ? "Viewed" : "Mark viewed")
+            </button>
+        </div>
+        @if (_rows.Count > PageSize)
+        {
+            <div class="pages">
+                <button disabled="@(_page == 0)" @onclick="() => _page--">Previous</button>
+                <small>Rows @(_page * PageSize + 1)–@Math.Min((_page + 1) * PageSize, _rows.Count) of @_rows.Count</small>
+                <button disabled="@((_page + 1) * PageSize >= _rows.Count)" @onclick="() => _page++">Next</button>
+            </div>
+        }
+        <div class="viewport" @key="(_index, _page, _split)" tabindex="0" aria-label="Patch for @file.Path">
+            @Notes(file.Path, -1)
+            @if (_error is not null) { <div class="empty" role="alert">@_error</div> }
+            else if (_patch is null) { <div class="empty" role="status">Loading patch…</div> }
+            else if (_rows.Count == 0) { <div class="empty">@(file.IsBinary ? "Binary file" : "No textual changes")</div> }
+            else
+            {
+                <div class="patch @(_split ? "side-by-side" : "")">
+                    @foreach (var row in _rows.Skip(_page * PageSize).Take(PageSize))
+                    {
+                        if (row.Left?.Kind is "diff-hunk" or "diff-meta")
                         {
-                            <span class="badge agent" title="@commentCount inline comment(s)">@commentCount</span>
-                        }
-                        <span class="diff-file-counts">
-                            @if (file.IsBinary)
-                            {
-                                <span class="muted">bin</span>
-                            }
-                            else
-                            {
-                                <span class="diff-stat-add">+@file.Additions</span>
-                                <span class="diff-stat-del">-@file.Deletions</span>
-                            }
-                        </span>
-                    </button>
-                }
-            </aside>
-
-            <div class="diff-patches">
-                @foreach (var file in VisibleFiles)
-                {
-                    var fileRules = _matchedRules.Where(r => r.MatchedFiles.Contains(file.Path, StringComparer.OrdinalIgnoreCase)).ToArray();
-                    var parsedLines = DiffReviewFormatter.ParseLines(file.Patch);
-                    var fileLevelComments = _comments.Where(c => string.Equals(c.FilePath, file.Path, StringComparison.Ordinal) && c.LineNumber is null).ToArray();
-                    var isComposingFile = _composerFile == file.Path && _composerLineIndex == -1;
-
-                    <article class="diff-patch-card">
-                        <header class="diff-patch-header">
-                            <div class="diff-patch-title">
-                                <span class="diff-status-badge status-@file.Status">@StatusChar(file.Status)</span>
-                                <code>@file.Path</code>
-                                @if (!string.IsNullOrWhiteSpace(file.OldPath))
-                                {
-                                    <span class="muted">&larr; <code>@file.OldPath</code></span>
-                                }
-                                @foreach (var rule in fileRules)
-                                {
-                                    <a class="badge" href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, rule.DocumentId)" title="@rule.AgentPrompt">@rule.Title</a>
-                                }
-                            </div>
-                            <div class="diff-file-counts">
-                                <button type="button" class="ghost-button btn-sm" @onclick="@(() => OpenComposer(file.Path, -1, null, null))">+ Comment</button>
-                                @if (file.IsBinary)
-                                {
-                                    <span class="muted">binary</span>
-                                }
-                                else
-                                {
-                                    <span class="diff-stat-add">+@file.Additions</span>
-                                    <span class="diff-stat-del">-@file.Deletions</span>
-                                }
-                            </div>
-                        </header>
-
-                        @if (isComposingFile)
-                        {
-                            <div class="diff-inline-composer">
-                                <textarea rows="2" placeholder="Comment on @file.Path..." @bind="_composerBody"></textarea>
-                                <div class="diff-inline-composer-actions">
-                                    <button type="button" class="button btn-sm" @onclick="SaveComment">Add comment</button>
-                                    <button type="button" class="ghost-button btn-sm" @onclick="CancelComposer">Cancel</button>
-                                </div>
-                            </div>
-                        }
-
-                        @foreach (var comment in fileLevelComments)
-                        {
-                            <div class="diff-inline-comment">
-                                <span><strong>@file.Path</strong>: @comment.Body</span>
-                                <button type="button" class="ghost-button btn-sm" @onclick="@(() => RemoveComment(comment.Id))">×</button>
-                            </div>
-                        }
-
-                        @if (parsedLines.Count == 0)
-                        {
-                            <div class="diff-patch-empty">No textual diff content.</div>
+                            <div class="chunk">@row.Left.Text</div>
                         }
                         else
                         {
-                            <div class="diff-code" role="region" aria-label="Patch for @file.Path">
-                                @foreach (var line in parsedLines)
-                                {
-                                    var effectiveLineNum = line.NewLine ?? line.OldLine;
-                                    var canComment = line.Kind is "diff-add" or "diff-del" or "diff-ctx";
-                                    var isComposingHere = _composerFile == file.Path && _composerLineIndex == line.Index;
-                                    var lineComments = effectiveLineNum.HasValue
-                                        ? _comments.Where(c => string.Equals(c.FilePath, file.Path, StringComparison.Ordinal) && c.LineNumber == effectiveLineNum).ToArray()
-                                        : [];
-
-                                    <div class="diff-line @line.Kind">
-                                        <span class="diff-gutter">
-                                            @if (canComment)
-                                            {
-                                                <button type="button" class="diff-comment-trigger" title="Add inline comment" @onclick="@(() => OpenComposer(file.Path, line.Index, effectiveLineNum, line.Text))">+</button>
-                                            }
-                                            <span class="diff-ln">@(line.NewLine?.ToString() ?? line.OldLine?.ToString() ?? "")</span>
-                                        </span>
-                                        <span class="diff-line-text">@line.Text</span>
-                                    </div>
-
-                                    @if (isComposingHere)
-                                    {
-                                        <div class="diff-inline-composer">
-                                            <textarea rows="2" placeholder="Comment on @file.Path:@(effectiveLineNum?.ToString() ?? "?")..." @bind="_composerBody"></textarea>
-                                            <div class="diff-inline-composer-actions">
-                                                <button type="button" class="button btn-sm" @onclick="SaveComment">Add comment</button>
-                                                <button type="button" class="ghost-button btn-sm" @onclick="CancelComposer">Cancel</button>
-                                            </div>
-                                        </div>
-                                    }
-
-                                    @foreach (var comment in lineComments)
-                                    {
-                                        <div class="diff-inline-comment">
-                                            <span><strong>@file.Path:@comment.LineNumber</strong>: @comment.Body</span>
-                                            <button type="button" class="ghost-button btn-sm" @onclick="@(() => RemoveComment(comment.Id))">×</button>
-                                        </div>
-                                    }
-                                }
+                            <div class="pair">
+                                @Cell(row.Left, false, file.Path)
+                                @if (_split) { @Cell(row.Right, true, file.Path) }
                             </div>
                         }
-                    </article>
-                }
-            </div>
+                    }
+                </div>
+            }
         </div>
     }
+</div>
+
+@code {
+    private RenderFragment Stats(int added, int deleted) => @<span class="numbers"><span class="plus">+@added</span><span class="minus">−@deleted</span></span>;
+
+    private RenderFragment Cell(ParsedDiffLine? line, bool right, string path) => @<div class="cell">
+        @if (line is not null)
+        {
+            <div class="code-line @line.Kind">
+                <button title="Add inline comment" @onclick="() => OpenComposer(path, line.Index, line.NewLine ?? line.OldLine, line.Text)">+</button>
+                @if (!right) { <span>@line.OldLine</span> }
+                @if (!_split || right) { <span>@line.NewLine</span> }
+                <i>@(line.Kind == "diff-add" ? "+" : line.Kind == "diff-del" ? "−" : "")</i>
+                <div>@DiffReviewFormatter.Highlight(line.Text)</div>
+            </div>
+            @if (!right || line.Kind != "diff-ctx") { @Notes(path, line.Index) }
+        }
+    </div>;
+
+    private RenderFragment Notes(string path, int index) => @<text>
+        @if (_composerFile == path && _composerLineIndex == index)
+        {
+            <div class="note">
+                <textarea rows="2" placeholder="Add a review comment…" @bind="_composerBody"></textarea>
+                <button @onclick="SaveComment">Add comment</button>
+                <button @onclick="CancelComposer">Cancel</button>
+            </div>
+        }
+        @foreach (var comment in _comments.Where(c => c.FilePath == path && c.LineIndex == index))
+        {
+            <div class="note"><strong>You</strong> <small>Draft</small>
+                <button title="Remove comment" @onclick="() => RemoveComment(comment.Id)">×</button>
+                <p>@comment.Body</p>
+            </div>
+        }
+    </text>;
 }
+
+<dialog id="compare-dialog" class="diff-modal" @onclose="() => _showCompare = false">
+    <div class="bar"><h2>Compare changes</h2><button data-dismiss aria-label="Close"><Glyph Name="close" /></button></div>
+    @if (_showCompare)
+    {
+        <div class="bar">
+            <a href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "worktrees")">Worktrees</a>
+            <span hidden id="diff-share-url">@Navigation.GetUriWithQueryParameter("file", _diff?.Files.ElementAtOrDefault(_index)?.Path)</span>
+            <button data-copy-target="diff-share-url">Copy file URL</button>
+        </div>
+        @if (_overview is { Ok: true } overview && overview.Worktrees.Count > 0)
+        {
+            <section class="diff-worktrees-strip" aria-label="Registered git worktrees">
+                <div class="diff-strip-label">Worktrees (@overview.Worktrees.Count)</div>
+                <div class="diff-worktree-cards">
+                    @foreach (var wt in overview.Worktrees)
+                    {
+                        var boundTask = GitTools.FindBoundTask(Tasks, wt);
+                        var isSelectedWt = (!wt.IsMain && string.Equals(wt.Path, _worktreePath, StringComparison.OrdinalIgnoreCase))
+                            || (wt.IsMain && string.IsNullOrWhiteSpace(_worktreePath) && string.IsNullOrWhiteSpace(_baseRef) && string.IsNullOrWhiteSpace(_headRef) && string.IsNullOrWhiteSpace(_commit));
+                        var isOrphaned = !wt.IsMain && (boundTask is null || boundTask.State == TaskLeaseStates.Completed);
+                        var submittedHead = boundTask?.Worktree?.HeadSha;
+                        var headDrifted = !string.IsNullOrWhiteSpace(submittedHead)
+                            && !string.IsNullOrWhiteSpace(wt.HeadSha)
+                            && !wt.HeadSha.StartsWith(submittedHead, StringComparison.OrdinalIgnoreCase)
+                            && !submittedHead.StartsWith(wt.HeadSha, StringComparison.OrdinalIgnoreCase);
+
+                        <div class="diff-wt-card @(isSelectedWt ? "active" : "")">
+                            <div class="diff-wt-top">
+                                <span class="branch-chip">@(wt.Branch ?? (wt.IsDetached ? "detached" : "HEAD"))</span>
+                                @if (wt.IsMain)
+                                {
+                                    <span class="badge">main</span>
+                                }
+                                @if (wt.IsDirty)
+                                {
+                                    <span class="status-pill warn" title="Staged: @wt.StagedCount, Unstaged: @wt.UnstagedCount, Untracked: @wt.UntrackedCount">
+                                        dirty @(wt.StagedCount + wt.UnstagedCount + wt.UntrackedCount)
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="status-pill ok">clean</span>
+                                }
+                                @if (wt.Ahead > 0 || wt.Behind > 0)
+                                {
+                                    <span class="diff-ab">+@wt.Ahead/-@wt.Behind</span>
+                                }
+                                @if (headDrifted)
+                                {
+                                    <span class="status-pill danger" title="Live HEAD differs from submitted Task headSha">drifted</span>
+                                }
+                                @if (isOrphaned)
+                                {
+                                    <span class="status-pill danger" title="No active Task is bound to this worktree">orphaned</span>
+                                }
+                            </div>
+                            <div class="diff-wt-meta">
+                                <code title="@wt.Path">@ShortPath(wt.Path)</code>
+                                @if (boundTask is not null)
+                                {
+                                    <a href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, boundTask.TaskId)">@boundTask.TaskId</a>
+                                }
+                            </div>
+                            <div class="diff-wt-actions">
+                                <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key, worktreePath: wt.IsMain ? null : wt.Path, pathFilter: _pathFilter)">Working tree</a>
+                                @if (!wt.IsMain && !string.IsNullOrWhiteSpace(wt.Branch) && !string.IsNullOrWhiteSpace(MainBranchName) && !string.Equals(wt.Branch, MainBranchName, StringComparison.Ordinal))
+                                {
+                                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key, baseRef: MainBranchName, headRef: wt.Branch, mergeBase: true, pathFilter: _pathFilter)">vs @MainBranchName</a>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+
+        <form class="diff-controls-panel" @onsubmit="ApplyControls" @onsubmit:preventDefault>
+            <div class="diff-controls-grid">
+                <label>
+                    <span>Base ref</span>
+                    <input type="text" list="git-refs-list" @bind="_baseRef" placeholder="e.g. main or SHA (blank = working tree)" />
+                </label>
+                <label>
+                    <span>Head ref</span>
+                    <input type="text" list="git-refs-list" @bind="_headRef" placeholder="e.g. HEAD, branch, or SHA" />
+                </label>
+                <label>
+                    <span>Single commit</span>
+                    <input type="text" list="git-commits-list" @bind="_commit" placeholder="Optional commit SHA" />
+                </label>
+                <label>
+                    <span>Path / glob filter</span>
+                    <input type="text" @bind="_pathFilter" placeholder="e.g. Mcp/**, *.md" />
+                </label>
+            </div>
+
+            <div class="diff-controls-footer">
+                <div class="diff-toggles">
+                    <label class="diff-check"><input type="checkbox" @bind="_mergeBase" /> <span>Merge-base (<code>...</code>)</span></label>
+                    <label class="diff-check"><input type="checkbox" @bind="_stagedOnly" /> <span>Staged only</span></label>
+                    @if (!string.IsNullOrWhiteSpace(_worktreePath))
+                    {
+                        <span class="diff-active-wt">
+                            Worktree: <code>@ShortPath(_worktreePath)</code>
+                            <button type="button" class="ghost-button btn-sm" @onclick="ClearWorktree">×</button>
+                        </span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_taskId))
+                    {
+                        <span class="diff-active-wt">
+                            Task: <a href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, _taskId)"><code>@_taskId</code></a>
+                        </span>
+                    }
+                </div>
+
+                <div class="diff-preset-pills">
+                    <button type="button" class="filter-pill @(string.IsNullOrWhiteSpace(_pathFilter) ? "active" : "")" @onclick="@(() => ApplyQuickFilter(""))">All files</button>
+                    <button type="button" class="filter-pill @(_pathFilter == "**/*.cs, **/*.razor, **/*.css" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("**/*.cs, **/*.razor, **/*.css"))">Code</button>
+                    <button type="button" class="filter-pill @(_pathFilter == "**/*.md" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("**/*.md"))">Knowledge (.md)</button>
+                    <button type="button" class="filter-pill @(_pathFilter == "*Test*" ? "active" : "")" @onclick="@(() => ApplyQuickFilter("*Test*"))">Tests</button>
+                    <button type="submit" class="button btn-sm">Compare</button>
+                    <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(Workspace.Key)">Reset</a>
+                </div>
+            </div>
+
+            <datalist id="git-refs-list">
+                @if (_overview is { Ok: true } ov)
+                {
+                    @foreach (var b in ov.Branches)
+                    {
+                        <option value="@b.Name">@b.Name (@b.Sha)</option>
+                    }
+                    @foreach (var t in ov.Tags)
+                    {
+                        <option value="@t.Name">tag: @t.Name (@t.Sha)</option>
+                    }
+                    @foreach (var c in ov.RecentCommits)
+                    {
+                        <option value="@c.Sha">@c.Sha — @c.Subject</option>
+                    }
+                }
+            </datalist>
+            <datalist id="git-commits-list">
+                @if (_overview is { Ok: true } ovc)
+                {
+                    @foreach (var c in ovc.RecentCommits)
+                    {
+                        <option value="@c.Sha">@c.Sha — @c.Subject</option>
+                    }
+                }
+            </datalist>
+        </form>
+    }
+</dialog>
+<dialog id="review-dialog" class="diff-modal" @onclose="() => _showReview = false">
+    <div class="bar"><h2>Review</h2><button data-dismiss aria-label="Close"><Glyph Name="close" /></button></div>
+    @if (_showReview)
+    {
+        @if (_diff?.Files.ElementAtOrDefault(_index) is { } current)
+        {
+            <button data-dismiss @onclick="() => OpenComposer(current.Path, -1, null, null)">Comment on @current.Path</button>
+        }
+        @if (_loadingRules) { <p>Checking Knowledge rules…</p> }
+        @if (_comments.Count == 0) { <p>Use + beside a line to add a review comment.</p> }
+        @if (_matchedRules.Count > 0)
+        {
+            <section class="diff-rules-strip" aria-label="Matched Knowledge path rules">
+                <div class="diff-strip-label">Matched Knowledge Rules / Agent CODEOWNERS (@_matchedRules.Count)</div>
+                <div class="diff-rules-list">
+                    @foreach (var rule in _matchedRules)
+                    {
+                        var patternFilter = string.Join(", ", rule.Patterns);
+                        <div class="diff-rule-card">
+                            <div class="diff-rule-top">
+                                <a class="diff-rule-title" href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, rule.DocumentId)">@rule.Title</a>
+                                <span class="badge">@rule.MatchedFiles.Count file@(WorkspaceUiFormatting.Plural(rule.MatchedFiles.Count))</span>
+                                @if (!string.IsNullOrWhiteSpace(rule.ReviewPolicy))
+                                {
+                                    <span class="status-pill @(string.Equals(rule.ReviewPolicy, "human", StringComparison.OrdinalIgnoreCase) ? "warn" : "ok")">
+                                        review: @rule.ReviewPolicy
+                                    </span>
+                                }
+                                <button type="button" class="secondary-button btn-sm" @onclick="@(() => ApplyQuickFilter(patternFilter))">
+                                    Filter files
+                                </button>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(rule.AgentPrompt))
+                            {
+                                <p class="diff-rule-prompt">@rule.AgentPrompt</p>
+                            }
+                            <div class="diff-rule-patterns">
+                                @foreach (var pattern in rule.Patterns)
+                                {
+                                    <code>@pattern</code>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+
+        @if (_comments.Count > 0 || !string.IsNullOrWhiteSpace(_reviewStatusMessage))
+        {
+            var formattedFeedback = FormattedReviewFeedback;
+            <section class="diff-review-tray" aria-label="Inline review comments">
+                <div class="diff-review-tray-top">
+                    <div class="diff-review-tray-title">
+                        <strong>Review Comments</strong>
+                        <span class="badge agent">@_comments.Count</span>
+                        @if (!string.IsNullOrWhiteSpace(_reviewStatusMessage))
+                        {
+                            <span class="status-pill @(_reviewStatusError ? "danger" : "ok")">@_reviewStatusMessage</span>
+                        }
+                    </div>
+                    <div class="diff-review-tray-actions">
+                        @if (_comments.Count > 0)
+                        {
+                            <button type="button" class="secondary-button btn-sm" data-copy-target="diff-review-prompt-text">Copy Review Prompt</button>
+                            @if (ReviewableTasks.Count > 0)
+                            {
+                                <select class="diff-task-select" @bind="_selectedReviewTaskId" aria-label="Target task awaiting review">
+                                    @foreach (var task in ReviewableTasks)
+                                    {
+                                        <option value="@task.TaskId">@task.TaskId — @task.Title</option>
+                                    }
+                                </select>
+                                <button type="button" class="button btn-sm" disabled="@(_submittingReview || _loadingRules)" @onclick="SubmitChangesRequestedAsync">
+                                    @(_submittingReview ? "Sending..." : "Request Changes on Task")
+                                </button>
+                            }
+                            <button type="button" class="ghost-button btn-sm" @onclick="ClearAllComments">Clear all</button>
+                        }
+                    </div>
+                </div>
+                @if (_comments.Count > 0)
+                {
+                    <pre id="diff-review-prompt-text" class="diff-review-preview">@formattedFeedback</pre>
+                }
+            </section>
+        }
+    }
+</dialog>
 
 @code {
     [Parameter, EditorRequired] public WorkspaceRecord Workspace { get; set; } = default!;
@@ -444,10 +404,9 @@ else
     private string? _worktreePath;
     private string? _pathFilter;
     private string? _taskId;
-    private string? _selectedFile;
     private bool _stagedOnly;
     private bool _mergeBase;
-    private string? _loadedUri;
+    private bool _comparedFromMergeBase;
 
     // Inline review comment state
     private readonly List<InlineReviewComment> _comments = [];
@@ -468,33 +427,132 @@ else
     private IReadOnlyList<AgentTask> ReviewableTasks =>
         Tasks.Where(t => t.State == TaskLeaseStates.AwaitingReview).ToArray();
 
-    private IEnumerable<GitDiffFile> VisibleFiles =>
-        _diff is null
-            ? []
-            : string.IsNullOrWhiteSpace(_selectedFile)
-                ? _diff.Files
-                : _diff.Files.Where(f => string.Equals(f.Path, _selectedFile, StringComparison.Ordinal));
+    private readonly HashSet<int> _viewed = [];
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _pending;
+    private GitDiffFile? _patch;
+    private IReadOnlyList<ParsedDiffLine> _lines = [];
+    private IReadOnlyList<DiffRow> _rows = [];
+    private const int PageSize = 160;
+    private int _index, _page;
+    private bool _split;
+    private string? _error;
+    private bool _showCompare, _showReview, _loadingRules;
+    private string? _dialog;
+    private string Comparison => _diff is { Ok: true } d
+        ? $"{(d.WorktreePath is null ? "" : ShortPath(d.WorktreePath) + " · ")}{d.BaseRef} ← {d.HeadRef}{(d.PathFilter is null ? "" : " · " + d.PathFilter)}"
+        : "Compare";
+    private static string Folder(string path) => path[..(path.LastIndexOf('/') + 1)];
 
-    private string DiffLabel =>
-        !string.IsNullOrWhiteSpace(_commit)
-            ? _commit
-            : !string.IsNullOrWhiteSpace(_baseRef) || !string.IsNullOrWhiteSpace(_headRef)
-                ? $"{_baseRef ?? "HEAD"}{(_mergeBase ? "..." : "..")}{_headRef ?? "WORKING_TREE"}"
-                : _stagedOnly ? "staged" : "working tree";
+    private async Task CompareAsync()
+    {
+        _showCompare = true;
+        _dialog = "compare-dialog";
+        if (!string.IsNullOrWhiteSpace(Workspace.RootPath))
+            _overview ??= await GitInspector.GetOverviewAsync(Workspace.RootPath, 25, _lifetime.Token);
+    }
+
+    private async Task ShowReviewAsync()
+    {
+        _showReview = true;
+        _dialog = "review-dialog";
+        if (_diff is not { Ok: true } diff || _loadingRules) return;
+        _loadingRules = true;
+        try
+        {
+            _matchedRules = await PathRules.MatchFilesAsync(Workspace, diff.Files.Select(f => f.Path), _lifetime.Token);
+        }
+        catch (KnowledgeIndexException ex)
+        {
+            _reviewStatusError = true;
+            _reviewStatusMessage = ex.Message;
+        }
+        finally { _loadingRules = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_dialog is { } id)
+        {
+            _dialog = null;
+            await JS.InvokeVoidAsync("workspaceUI.show", id);
+        }
+    }
+
+    private void ToggleViewed()
+    {
+        if (!_viewed.Add(_index)) _viewed.Remove(_index);
+    }
+
+    private void SetSplit(bool split)
+    {
+        var first = _rows.ElementAtOrDefault(_page * PageSize);
+        var anchor = first?.Left ?? first?.Right;
+        _split = split;
+        _page = 0;
+        _rows = DiffReviewFormatter.Rows(_lines, split);
+        if (anchor is null) return;
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            if (_rows[i].Left != anchor && _rows[i].Right != anchor) continue;
+            _page = i / PageSize;
+            break;
+        }
+    }
+
+    private async Task SelectAsync(int index)
+    {
+        if (_diff is null || index < 0 || index >= _diff.Files.Count) return;
+        _pending?.Cancel();
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _pending = pending;
+        _index = index;
+        _page = 0;
+        _patch = null;
+        _error = null;
+        _lines = [];
+        _rows = [];
+        CancelComposer();
+        try
+        {
+            var file = await GitInspector.GetFilePatchAsync(_diff, index, pending.Token);
+            if (pending.IsCancellationRequested) return;
+            _patch = file;
+            _lines = DiffReviewFormatter.ParseLines(file.Patch);
+            SetSplit(_split);
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!pending.IsCancellationRequested) _error = ex.Message;
+        }
+        finally
+        {
+            if (_pending == pending) _pending = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private string DiffLabel => _diff?.Mode switch
+    {
+        "commit" => _diff.HeadRef ?? "commit",
+        "range" => $"{_diff.BaseRef}{(_comparedFromMergeBase ? "..." : "..")}{_diff.HeadRef}",
+        "staged" => "staged",
+        _ => "working tree"
+    };
 
     private string FormattedReviewFeedback =>
         DiffReviewFormatter.FormatReviewFeedback(_comments, DiffLabel, _matchedRules);
 
-    protected override async Task OnParametersSetAsync()
+    protected override async Task OnInitializedAsync()
     {
-        if (string.Equals(_loadedUri, Navigation.Uri, StringComparison.Ordinal) && _diff is not null)
-        {
-            return;
-        }
-
-        _loadedUri = Navigation.Uri;
-        _loading = true;
-
+        if (!RendererInfo.IsInteractive) return;
+        var token = _lifetime.Token;
         var query = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
         _baseRef = ReadQuery(query, "base");
         _headRef = ReadQuery(query, "head");
@@ -502,7 +560,7 @@ else
         _worktreePath = ReadQuery(query, "worktree");
         _pathFilter = ReadQuery(query, "path");
         _taskId = ReadQuery(query, "taskId");
-        _selectedFile = ReadQuery(query, "file");
+        var selectedFile = ReadQuery(query, "file");
         _stagedOnly = ReadQuery(query, "staged") is "1" or "true";
         _mergeBase = ReadQuery(query, "mergeBase") is "1" or "true";
 
@@ -532,7 +590,7 @@ else
             return;
         }
 
-        _overview = await GitInspector.GetOverviewAsync(Workspace.RootPath, recentCommitLimit: 25);
+        _comparedFromMergeBase = _mergeBase;
         _diff = await GitInspector.GetDiffAsync(
             Workspace.RootPath,
             new GitDiffRequest(
@@ -543,14 +601,16 @@ else
                 StagedOnly: _stagedOnly,
                 MergeBase: _mergeBase,
                 PathFilter: _pathFilter,
-                IncludePatch: true,
-                MaxPatchBytes: 400_000));
-
-        _matchedRules = _diff.Ok && _diff.Files.Count > 0
-            ? await PathRules.MatchFilesAsync(Workspace, _diff.Files.Select(f => f.Path))
-            : [];
-
+                IncludePatch: false), token);
         _loading = false;
+        if (token.IsCancellationRequested || !_diff.Ok || _diff.Files.Count == 0) return;
+        if (selectedFile is not null)
+        {
+            for (var i = 0; i < _diff.Files.Count; i++)
+                if (_diff.Files[i].Path == selectedFile) { _index = i; break; }
+        }
+        StateHasChanged();
+        await SelectAsync(_index);
     }
 
     private void ApplyControls()
@@ -565,7 +625,7 @@ else
             mergeBase: _mergeBase,
             pathFilter: _pathFilter,
             taskId: _taskId);
-        Navigation.NavigateTo(url);
+        Navigation.NavigateTo(url, forceLoad: Navigation.ToAbsoluteUri(url).AbsoluteUri == Navigation.Uri);
     }
 
     private void ApplyQuickFilter(string filter)
@@ -611,7 +671,7 @@ else
             _composerFile,
             _composerLineNumber,
             _composerSnippet,
-            _composerBody.Trim()));
+            _composerBody.Trim(), _composerLineIndex));
         CancelComposer();
     }
 
@@ -628,7 +688,7 @@ else
 
     private async Task SubmitChangesRequestedAsync()
     {
-        if (_comments.Count == 0 || string.IsNullOrWhiteSpace(_selectedReviewTaskId))
+        if (_loadingRules || _submittingReview || _comments.Count == 0 || string.IsNullOrWhiteSpace(_selectedReviewTaskId))
         {
             return;
         }

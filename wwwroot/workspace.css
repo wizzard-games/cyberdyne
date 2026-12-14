@@ -557,7 +557,7 @@ input{width:100%}
 }
 .shell-side :is(nav a,.mail-folders a)[aria-current]::before{opacity:.9;transform:scaleY(1)}
 .shell-side .tool-links a.chosen{box-shadow:inset 2px 0 var(--accent)}
-.shell-side .studio .tree button.active{box-shadow:inset 2px 0 #60d4ba}
+.shell-side .studio:not(.diff-browser) .tree button.active{box-shadow:inset 2px 0 #60d4ba}
 .message span,.message b{overflow-wrap:anywhere}
 @media(max-width:1120px){
 .studio .context:not(.shown){display:none}
@@ -625,3 +625,14 @@ input{width:100%}
 .ideas .idea-done .row button{padding:2px 8px;border:1px solid var(--line);border-radius:7px;font-size:12px}
 .ideas .idea-done .stage{color:var(--dim)}
 .ideas .idea-done .stage[data-stage=promoted]{color:var(--mint,#60d4ba)}
+
+.shell-side nav [data-page=Diff]{--nav-tone:var(--accent)}
+.diff-shell .mail-main{height:100dvh;min-width:0;background:var(--bg)}
+.diff-shell{--mint:#60d4aa;--diff-keyword:#c4a1ff;--diff-literal:#ebbe87}
+@media(min-width:761px){.mail-shell.diff-shell{--rail-width:clamp(292px,22vw,338px)}}
+@media(max-width:760px){
+    .diff-shell .mail-main{height:calc(100dvh - var(--brand-height))}
+    .diff-shell .diff-browser{bottom:0}
+    .shell-side nav a span{display:none}
+    .shell-side nav a svg{display:block}
+}

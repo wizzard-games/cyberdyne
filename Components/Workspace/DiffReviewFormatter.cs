@@ -17,7 +17,10 @@ public sealed record InlineReviewComment(
     string FilePath,
     int? LineNumber,
     string? LineSnippet,
-    string Body);
+    string Body,
+    int LineIndex = -1);
+
+public sealed record DiffRow(ParsedDiffLine? Left, ParsedDiffLine? Right);
 
 public static partial class DiffReviewFormatter
 {
@@ -39,7 +42,10 @@ public static partial class DiffReviewFormatter
         for (var i = 0; i < rawLines.Length; i++)
         {
             var text = rawLines[i].TrimEnd('\r');
-            var kind = ClassifyLine(text);
+            if (i == rawLines.Length - 1 && text.Length == 0) break;
+            var kind = oldLine.HasValue && text.StartsWith('+') ? "diff-add"
+                : oldLine.HasValue && text.StartsWith('-') ? "diff-del"
+                : text.StartsWith('\\') ? "diff-meta" : ClassifyLine(text);
 
             if (kind == "diff-hunk")
             {
@@ -113,6 +119,52 @@ public static partial class DiffReviewFormatter
         }
 
         return "diff-ctx";
+    }
+
+    public static IReadOnlyList<DiffRow> Rows(IReadOnlyList<ParsedDiffLine> lines, bool split)
+    {
+        var rows = new List<DiffRow>();
+        var start = 0;
+        while (start < lines.Count && lines[start].Kind != "diff-hunk") start++;
+        if (start == lines.Count) start = 0;
+        for (int i = start; i < lines.Count; )
+        {
+            var line = lines[i];
+            if (!split || line.Kind is not ("diff-add" or "diff-del"))
+            {
+                rows.Add(new(line, split && line.Kind == "diff-ctx" ? line : null));
+                i++;
+                continue;
+            }
+            var removed = i;
+            while (i < lines.Count && lines[i].Kind == "diff-del") i++;
+            var added = i;
+            while (i < lines.Count && lines[i].Kind == "diff-add") i++;
+            for (var j = 0; j < Math.Max(added - removed, i - added); j++)
+                rows.Add(new(removed + j < added ? lines[removed + j] : null, added + j < i ? lines[added + j] : null));
+        }
+        return rows;
+    }
+
+    [GeneratedRegex("""(?<literal>"[^"]*"|//.*)|(?<keyword>\b(?:var|class|public|private|static|async|await|return|if|else|new|false|true|null|foreach|in|using|string|int|void|const|function|let|import|from)\b)|(?<call>\b\w+(?=\())|(?<type>\b[A-Z]\w*\b)""", RegexOptions.CultureInvariant)]
+    private static partial Regex Tokens();
+
+    public static Microsoft.AspNetCore.Components.MarkupString Highlight(string line)
+    {
+        var text = line.Length > 0 && line[0] is '+' or '-' or ' ' ? line[1..] : line;
+        var encode = System.Text.Encodings.Web.HtmlEncoder.Default;
+        if (text.Length > 4096) return new(encode.Encode(text[..4096]) + " … [long line clipped]");
+        var output = new StringBuilder();
+        int offset = 0;
+        foreach (Match token in Tokens().Matches(text))
+        {
+            var kind = token.Groups["literal"].Success ? "literal" : token.Groups["keyword"].Success ? "keyword"
+                : token.Groups["call"].Success ? "call" : "type";
+            output.Append(encode.Encode(text[offset..token.Index])).Append("<span class=\"").Append(kind)
+                .Append("\">").Append(encode.Encode(token.Value)).Append("</span>");
+            offset = token.Index + token.Length;
+        }
+        return new(output.Append(encode.Encode(text[offset..])).ToString());
     }
 
     public static string FormatReviewFeedback(

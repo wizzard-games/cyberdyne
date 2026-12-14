@@ -1,0 +1,15 @@
+.studio.diff-browser { flex-direction:column; padding:0 10px; }
+.diff-browser .bar { padding:16px 9px 0; }
+.diff-browser .find { margin:12px 6px; background:var(--bg); }
+.diff-browser .tree { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; padding:0; }
+.diff-browser .tree button { width:100%; height:34px; color:var(--sub); font-size:13px; padding:0 8px; gap:8px; }
+.diff-browser .tree button.entry { padding-left:24px; }
+.diff-browser .tree button.active { color:var(--ink); background:var(--soft); box-shadow:inset 2px 0 var(--accent); }
+.diff-browser .tree button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.diff-browser .tree button small { margin-left:auto; }
+.diff-browser .tree .added,.diff-browser .tree .done ::deep svg { color:var(--mint); }
+.diff-browser .tree .deleted { color:var(--accent); }
+.progress { padding:0 10px 12px; border-top:1px solid var(--line); }
+.progress .bar { padding:12px 0 0; }
+.progress progress { width:100%; height:4px; accent-color:var(--mint); }
+.diff-browser .find input { background:transparent; border:0; padding:0; }

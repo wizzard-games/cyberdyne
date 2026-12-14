@@ -139,6 +139,11 @@ window.workspaceUI = (() => {
     document.addEventListener("keydown", event => {
         if (event.key === "Escape") dismissLinkPreview();
         if (!shell() || document.querySelector("dialog[open]")) return;
+        if (shell().matches(".diff-shell") && !event.ctrlKey && !event.metaKey && !event.altKey &&
+            !event.target.closest("input,textarea,select,[contenteditable]") && ["j","k","v"].includes(event.key)) {
+            document.querySelector(`[data-diff-key="${event.key}"]`)?.click();
+            return;
+        }
         const command = event.ctrlKey || event.metaKey;
         if (command && event.key.toLowerCase() === "b") {
             event.preventDefault(); toggle();
@@ -162,6 +167,10 @@ window.workspaceUI = (() => {
     });
     return {
         syncOutline,
+        revealDiff: (list, top) => {
+            if (top < list.scrollTop || top + 34 > list.scrollTop + list.clientHeight)
+                list.scrollTop = Math.max(0, top - list.clientHeight / 2);
+        },
         small: () => matchMedia("(max-width:1120px)").matches,
         load: () => [localStorage.getItem("cyberdyne.spacing") || "",localStorage.getItem("cyberdyne.home") || ""],
         save: (density,key) => {
