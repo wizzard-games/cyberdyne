@@ -330,6 +330,38 @@ public sealed class WebEndpointsTests : IClassFixture<CyberdyneWebApplicationFac
         Assert.Contains("Accepted line.", diskContent, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PostCreateTask_RecordsTheUiAsTheActor()
+    {
+        var store = _factory.Services.GetRequiredService<WorkspaceStore>();
+        await store.CreateWorkspaceAsync("Create Task Actor", "create-task-actor", "");
+
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+
+        using var pageResponse = await client.GetAsync("/workspaces/create-task-actor?tab=tasks");
+        pageResponse.EnsureSuccessStatusCode();
+        var token = ExtractAntiforgeryToken(await pageResponse.Content.ReadAsStringAsync());
+
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["title"] = "Made in the UI",
+            ["taskId"] = "task-ui-actor"
+        });
+
+        using var postResponse = await client.PostAsync("/workspaces/create-task-actor/tasks/create", form);
+        Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
+
+        var tasks = _factory.Services.GetRequiredService<TaskLeaseStore>();
+        var task = await tasks.GetTaskAsync("create-task-actor", "task-ui-actor");
+        Assert.NotNull(task);
+        Assert.Equal("ui", Assert.Single(task.Events, e => e.Action == "task_create").ActorId);
+    }
+
     private static string ExtractAntiforgeryToken(string html)
     {
         var inputMatch = Regex.Match(

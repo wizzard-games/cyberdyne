@@ -106,6 +106,7 @@ static async Task RunWebAsync(
                 Resources = new ResourcesCapability { Subscribe = true }
             };
             options.Filters.Request.ReadResourceFilters.Add(WorkspaceSkillsService.CreateSkillResourceReadFilter());
+            options.Filters.Request.CallToolFilters.Add(TaskWorkflowTools.CreateRefusalFilter());
         })
         .WithHttpTransport(options => options.Stateless = true)
         .WithMcpApps()
