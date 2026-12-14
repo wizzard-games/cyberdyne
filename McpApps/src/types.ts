@@ -120,6 +120,8 @@ export interface TaskUiPayload {
   task?: AgentTask | null;
   tasks?: AgentTaskSummary[];
   message?: string | null;
+  // Origin of the Cyberdyne web app, e.g. http://localhost:9003. Absent from action results.
+  webBaseUrl?: string | null;
 }
 
 export interface AssetTaskContext {

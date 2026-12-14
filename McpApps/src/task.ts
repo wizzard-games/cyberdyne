@@ -7,6 +7,7 @@ import {
   formatBytes,
   formatTimestamp,
   hasMessageCapability,
+  hasOpenLinksCapability,
   hasUpdateModelContextCapability,
   roleBadgeClass,
   stateBadgeClass,
@@ -26,15 +27,25 @@ let stateFilter = 'all';
 let loading = true;
 let busy = false;
 let activePanel: 'none' | 'approve' | 'reject' | 'complete' = 'none';
-let statusBanner: { kind: 'info' | 'success' | 'error'; text: string } | null = null;
+// `openUrl` is the web app page where the user can do a refused action instead.
+let statusBanner: { kind: 'info' | 'success' | 'error'; text: string; openUrl?: string | null } | null = null;
 
 function setStatus(kind: 'info' | 'success' | 'error', text: string) {
   statusBanner = { kind, text };
   render();
 }
 
+// The host refused the call before it reached the server (for example, Claude Code cannot
+// show a permission prompt for a widget call). A tool error result is not this.
+class HostRefusedError extends Error {}
+
 async function callTool<T>(name: string, args: Record<string, unknown>): Promise<T | null> {
-  const res = await app.callServerTool({ name, arguments: args });
+  let res: Awaited<ReturnType<App['callServerTool']>>;
+  try {
+    res = await app.callServerTool({ name, arguments: args });
+  } catch (err) {
+    throw new HostRefusedError(extractErrorMessage(err));
+  }
   if (res.isError) {
     const errText = res.content?.find((c) => c.type === 'text' && 'text' in c) as { text?: string } | undefined;
     throw new Error(errText?.text || `${name} failed`);
@@ -43,6 +54,7 @@ async function callTool<T>(name: string, args: Record<string, unknown>): Promise
 }
 
 async function selectBoardTask(taskId: string) {
+  const previousTaskId = selectedTaskId;
   selectedTaskId = taskId;
   activePanel = 'none';
   statusBanner = null;
@@ -57,7 +69,8 @@ async function selectBoardTask(taskId: string) {
       payload = { ...payload, task: updated.task };
     }
   } catch (err) {
-    setStatus('error', extractErrorMessage(err));
+    selectedTaskId = previousTaskId;
+    showError(err, taskId);
   } finally {
     busy = false;
     render();
@@ -77,7 +90,7 @@ async function refreshBoard() {
       selectedTaskId = updated.task?.taskId ?? updated.tasks?.[0]?.taskId ?? null;
     }
   } catch (err) {
-    setStatus('error', extractErrorMessage(err));
+    showError(err, selectedTaskId);
   } finally {
     busy = false;
     render();
@@ -121,11 +134,43 @@ async function runTaskAction(
       }
     }
   } catch (err) {
-    statusBanner = { kind: 'error', text: extractErrorMessage(err) };
+    showError(err, taskId);
   } finally {
     busy = false;
     render();
   }
+}
+
+// Shows the error. When the host refused the call, the banner links to the task in the web app.
+function showError(err: unknown, taskId: string | null) {
+  statusBanner =
+    err instanceof HostRefusedError
+      ? {
+          // Claude, for one, refuses every call from the view of a local server.
+          kind: 'error',
+          text: 'This app can\'t run widget actions for this server. Open the task in Cyberdyne, or ask Claude in chat.',
+          openUrl: taskId ? taskWebUrl(taskId) : null,
+        }
+      : { kind: 'error', text: extractErrorMessage(err) };
+  render();
+}
+
+function taskWebUrl(taskId: string): string | null {
+  if (!payload?.webBaseUrl) return null;
+  return `${payload.webBaseUrl}/workspaces/${encodeURIComponent(payload.workspaceKey)}?tab=tasks&taskId=${encodeURIComponent(taskId)}`;
+}
+
+// Opens the task in the Cyberdyne web app. Where the host can't open it, shows the URL to copy.
+async function openInCyberdyne(url: string) {
+  if (hasOpenLinksCapability(app)) {
+    try {
+      const { isError } = await app.openLink({ url });
+      if (!isError) return;
+    } catch {
+      // Fall through to the copyable URL.
+    }
+  }
+  setStatus('info', `Open this page in your browser: ${url}`);
 }
 
 async function submitInputRequest(taskId: string, req: TaskInputRequest, values: Record<string, string>) {
@@ -320,18 +365,29 @@ function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
   const container = el('div', { class: 'main-col' });
 
   if (statusBanner) {
-    container.append(
-      el(
-        'div',
-        { class: `status-banner ${statusBanner.kind === 'error' ? 'error' : statusBanner.kind === 'success' ? 'success' : ''}` },
-        statusBanner.text
-      )
+    const banner = el(
+      'div',
+      { class: `status-banner ${statusBanner.kind === 'error' ? 'error' : statusBanner.kind === 'success' ? 'success' : ''}` },
+      statusBanner.text
     );
+    const openUrl = statusBanner.openUrl;
+    if (openUrl) {
+      const openLinkBtn = el('button', { class: 'btn sm', type: 'button', style: 'margin-left:8px', title: openUrl }, 'Open in Cyberdyne');
+      openLinkBtn.addEventListener('click', () => void openInCyberdyne(openUrl));
+      banner.append(openLinkBtn);
+    }
+    container.append(banner);
   }
 
   // Header card
   const refreshBtn = el('button', { class: 'btn sm', type: 'button', disabled: busy }, 'Refresh');
   refreshBtn.addEventListener('click', () => void runTaskAction(task.taskId, 'refresh'));
+  const webUrl = taskWebUrl(task.taskId);
+  let openBtn: HTMLElement | null = null;
+  if (webUrl) {
+    openBtn = el('button', { class: 'btn sm', type: 'button', title: webUrl }, 'Open in Cyberdyne');
+    openBtn.addEventListener('click', () => void openInCyberdyne(webUrl));
+  }
 
   const openRequests = (task.requests ?? []).filter((r) => r.isOpen);
   const leaseText = task.lease
@@ -381,7 +437,7 @@ function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
           openRequests.length > 0 ? el('span', { class: 'badge warning' }, `${openRequests.length} needs input`) : null
         )
       ),
-      refreshBtn
+      el('div', { class: 'row' }, openBtn, refreshBtn)
     ),
     descEl,
     metaEl
