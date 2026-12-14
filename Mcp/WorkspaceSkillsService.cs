@@ -26,10 +26,39 @@ public sealed record WorkspaceSkillSummary(
 public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
 {
     /// <summary>
-    /// Built-in skills that ship with Cyberdyne (<c>DefaultSkills/</c>). Each one is served only when no kb skill
-    /// has the same name, so a workspace or the Global kb can replace it.
+    /// The built-in entry skill. It is served only when no kb skill is named <c>cyberdyne</c>, so a workspace or the
+    /// Global kb can replace it.
     /// </summary>
-    public static readonly string DefaultSkillsRoot = Path.Combine(AppContext.BaseDirectory, "DefaultSkills");
+    public static readonly McpServerSkillPackage DefaultEntrySkill = McpServerSkillPackage.Create(
+        [McpServerSkillFile.FromText(SkillsProtocol.SkillFileName, DefaultEntrySkillMarkdown, mimeType: null)],
+        options: null);
+
+    private const string DefaultEntrySkillMarkdown =
+        """
+        ---
+        name: cyberdyne
+        description: Start here in a Cyberdyne workspace. Says how to find the work and how to write a Knowledge doc. Use at the start of work in a repo that has a cyberdyne MCP server, and before you write to the kb.
+        ---
+        # Cyberdyne
+
+        Cyberdyne holds this workspace's Knowledge (Markdown docs) and its Tasks, over the `cyberdyne` MCP server.
+
+        ## Start
+
+        1. Call `workspace_index`. It shows the workspace, its resources, and what waits on the user.
+        2. Read only the resources your task needs.
+        3. Load another skill from this server when its description fits your task.
+
+        ## Write a doc
+
+        - Write with `knowledge_write` or `knowledge_patch`. Check a draft with `knowledge_validate`.
+        - Start with frontmatter: `type`, `title`, `description`.
+        - Link with a path from the kb root: `[Notes](/wiki/notes.md)`.
+        - Put one concept in one file.
+
+        This is the built-in default. A skill named `cyberdyne` in the workspace or Global kb replaces it.
+
+        """;
 
     public async Task<IReadOnlyList<McpServerSkillPackage>> LoadPackagesAsync(
         WorkspaceRecord workspace,
@@ -58,41 +87,35 @@ public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
             }
 
             var skillDir = Path.GetDirectoryName(fullPath);
-            if (!string.IsNullOrWhiteSpace(skillDir))
+            if (string.IsNullOrWhiteSpace(skillDir))
             {
-                TryAddPackage(skillDir, packages, seenUris);
+                continue;
+            }
+
+            try
+            {
+                var package = McpServerSkillPackage.CreateFromDirectory(skillDir);
+                var uri = package.Skill.ProtocolSkill?.Uri;
+                if (!string.IsNullOrWhiteSpace(uri) && seenUris.Add(uri))
+                {
+                    packages.Add(package);
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                // Skip malformed or unreadable skill directories so one bad doc never breaks skills/list.
             }
         }
 
-        // After the kb skills, so a kb skill with the same name (and so the same URI) wins.
-        if (Directory.Exists(DefaultSkillsRoot))
+        // After the kb skills, so a kb skill named cyberdyne (and so the same URI) wins.
+        if (DefaultEntrySkill.Skill.ProtocolSkill?.Uri is { } defaultUri && seenUris.Add(defaultUri))
         {
-            foreach (var skillDir in Directory.EnumerateDirectories(DefaultSkillsRoot))
-            {
-                TryAddPackage(skillDir, packages, seenUris);
-            }
+            packages.Add(DefaultEntrySkill);
         }
 
         return packages
             .OrderBy(p => p.Skill.ProtocolSkill?.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-    }
-
-    private static void TryAddPackage(string skillDir, List<McpServerSkillPackage> packages, HashSet<string> seenUris)
-    {
-        try
-        {
-            var package = McpServerSkillPackage.CreateFromDirectory(skillDir);
-            var uri = package.Skill.ProtocolSkill?.Uri;
-            if (!string.IsNullOrWhiteSpace(uri) && seenUris.Add(uri))
-            {
-                packages.Add(package);
-            }
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            // Skip malformed or unreadable skill directories so one bad doc never breaks skills/list.
-        }
     }
 
     public async Task<IReadOnlyList<WorkspaceSkillSummary>> ListSkillSummariesAsync(

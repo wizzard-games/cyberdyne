@@ -232,7 +232,6 @@ public sealed class McpTests
         var workspace = await store.CreateWorkspaceAsync("Example Project", "example-project", sourceRoot);
         var service = new WorkspaceSkillsService(temp.CreateKnowledgeIndex());
 
-        Assert.True(File.Exists(Path.Combine(WorkspaceSkillsService.DefaultSkillsRoot, "cyberdyne", "SKILL.md")));
         var packages = await service.LoadPackagesAsync(workspace);
         var entry = Assert.Single(packages, p => p.Skill.ProtocolSkill?.Name == "cyberdyne");
         Assert.Equal("Workspace entry skill.", entry.Skill.ProtocolSkill?.Description);
