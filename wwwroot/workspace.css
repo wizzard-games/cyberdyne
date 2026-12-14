@@ -505,7 +505,29 @@ input{width:100%}
 :scope .studio .save{background:var(--accent)}
 :scope .studio .save:disabled{opacity:.55}
 .studio .paper{max-width:none;margin:0}
-.paper a{color:var(--link);text-decoration:underline}
+.paper a{
+  color:var(--link);border-radius:3px;text-underline-offset:.2em;
+  text-decoration:underline 1px color-mix(in srgb,currentColor 50%,transparent);
+}
+.paper a.external{color:var(--mint)}
+.paper a.external::after{content:"\202f\2197" / "";font-size:.85em}
+.paper a.unresolved{color:#ffb581;text-decoration-style:dashed}
+.studio .paper a :is(strong,code){color:inherit}
+.paper a:is(:hover,:focus-visible){
+  text-decoration-color:currentColor;background:color-mix(in srgb,currentColor 10%,transparent);
+}
+.paper a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.paper .link-popover{
+  display:none;position:absolute;z-index:2;width:min(320px,100% - 24px);padding:12px 15px;
+  background:var(--control);border:1px solid #ffffff24;border-radius:10px;box-shadow:0 8px 24px #0006;
+  color:var(--sub);font:13px/1.5 Inter,"Segoe UI",sans-serif;letter-spacing:normal;
+  text-align:left;white-space:normal;pointer-events:none;
+}
+.paper .link-popover strong{color:var(--ink);font-size:14px}
+.paper .link-popover span:first-of-type{font:12px/1.5 var(--mono);color:var(--sub)}
+.paper .link-popover span:last-child{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.paper .link-popover span:not(:last-child){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paper a:is(:hover,:focus-visible) .link-popover.open{display:grid;gap:4px}
 .paper pre{overflow:auto;white-space:pre-wrap}
 .paper img{max-width:100%}
 .shell-side a,.message{cursor:pointer}

@@ -57,6 +57,32 @@ window.workspaceUI = (() => {
         revealCurrent(panel.querySelector(".outline-list"));
     }, true);
 
+    function dismissLinkPreview() {
+        document.querySelector(".paper .link-popover.open")?.classList.remove("open");
+    }
+
+    function previewLink(event) {
+        if (event.pointerType === "touch") return;
+        const link = event.target.closest(".paper .knowledge-link");
+        const card = link?.querySelector(".link-popover");
+        if (!card || link.contains(event.relatedTarget)) return;
+        dismissLinkPreview();
+        link.removeAttribute("title");
+        card.setAttribute("aria-hidden", "true");
+        card.classList.add("open");
+        const paper = link.closest(".paper");
+        const bounds = paper.getBoundingClientRect();
+        const rect = link.getBoundingClientRect();
+        const left = rect.left - bounds.left;
+        const below = rect.bottom - bounds.top + 6;
+        const above = rect.top - bounds.top - card.offsetHeight - 6;
+        const top = below + card.offsetHeight > paper.clientHeight && above >= 0 ? above : below;
+        card.style.left = Math.max(12, Math.min(left, paper.clientWidth - card.offsetWidth - 12)) + "px";
+        card.style.top = paper.scrollTop + top + "px";
+    }
+    document.addEventListener("pointerover", previewLink);
+    document.addEventListener("focusin", previewLink);
+
     function syncOutline() {
         const paper = document.querySelector(".desk .paper");
         if (!paper) return;
@@ -111,6 +137,7 @@ window.workspaceUI = (() => {
     }
 
     document.addEventListener("keydown", event => {
+        if (event.key === "Escape") dismissLinkPreview();
         if (!shell() || document.querySelector("dialog[open]")) return;
         const command = event.ctrlKey || event.metaKey;
         if (command && event.key.toLowerCase() === "b") {
