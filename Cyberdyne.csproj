@@ -38,6 +38,8 @@
     <None Include="README.md" Pack="true" PackagePath="" />
     <None Include="Assets\icon.png" Pack="true" PackagePath="" />
     <Content Update=".mcp.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" Pack="false" />
+    <!-- Built-in skills, served over MCP when no kb skill has the same name. -->
+    <None Update="DefaultSkills\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

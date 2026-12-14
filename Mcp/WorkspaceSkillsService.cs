@@ -25,6 +25,12 @@ public sealed record WorkspaceSkillSummary(
 /// </summary>
 public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
 {
+    /// <summary>
+    /// Built-in skills that ship with Cyberdyne (<c>DefaultSkills/</c>). Each one is served only when no kb skill
+    /// has the same name, so a workspace or the Global kb can replace it.
+    /// </summary>
+    public static readonly string DefaultSkillsRoot = Path.Combine(AppContext.BaseDirectory, "DefaultSkills");
+
     public async Task<IReadOnlyList<McpServerSkillPackage>> LoadPackagesAsync(
         WorkspaceRecord workspace,
         CancellationToken cancellationToken = default)
@@ -52,29 +58,41 @@ public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
             }
 
             var skillDir = Path.GetDirectoryName(fullPath);
-            if (string.IsNullOrWhiteSpace(skillDir))
+            if (!string.IsNullOrWhiteSpace(skillDir))
             {
-                continue;
+                TryAddPackage(skillDir, packages, seenUris);
             }
+        }
 
-            try
+        // After the kb skills, so a kb skill with the same name (and so the same URI) wins.
+        if (Directory.Exists(DefaultSkillsRoot))
+        {
+            foreach (var skillDir in Directory.EnumerateDirectories(DefaultSkillsRoot))
             {
-                var package = McpServerSkillPackage.CreateFromDirectory(skillDir);
-                var uri = package.Skill.ProtocolSkill?.Uri;
-                if (!string.IsNullOrWhiteSpace(uri) && seenUris.Add(uri))
-                {
-                    packages.Add(package);
-                }
-            }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-            {
-                // Skip malformed or unreadable skill directories so one bad doc never breaks skills/list.
+                TryAddPackage(skillDir, packages, seenUris);
             }
         }
 
         return packages
             .OrderBy(p => p.Skill.ProtocolSkill?.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    private static void TryAddPackage(string skillDir, List<McpServerSkillPackage> packages, HashSet<string> seenUris)
+    {
+        try
+        {
+            var package = McpServerSkillPackage.CreateFromDirectory(skillDir);
+            var uri = package.Skill.ProtocolSkill?.Uri;
+            if (!string.IsNullOrWhiteSpace(uri) && seenUris.Add(uri))
+            {
+                packages.Add(package);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            // Skip malformed or unreadable skill directories so one bad doc never breaks skills/list.
+        }
     }
 
     public async Task<IReadOnlyList<WorkspaceSkillSummary>> ListSkillSummariesAsync(

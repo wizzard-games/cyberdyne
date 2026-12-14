@@ -198,15 +198,44 @@ public sealed class McpTests
         var service = new WorkspaceSkillsService(temp.CreateKnowledgeIndex());
 
         var packages = await service.LoadPackagesAsync(workspace);
-        var package = Assert.Single(packages);
-        Assert.Equal("csharp-refactor", package.Skill.ProtocolSkill?.Name);
+        var package = Assert.Single(packages, p => p.Skill.ProtocolSkill?.Name == "csharp-refactor");
         Assert.Contains("csharp-refactor/SKILL.md", package.Skill.ProtocolSkill?.Uri ?? "", StringComparison.Ordinal);
         Assert.Equal(2, package.Resources.Count);
+
+        // The kb defines no `cyberdyne` skill, so the built-in default is served.
+        var entry = Assert.Single(packages, p => p.Skill.ProtocolSkill?.Name == "cyberdyne");
+        Assert.Equal("skill://cyberdyne/SKILL.md", entry.Skill.ProtocolSkill?.Uri);
 
         var summaries = await service.ListSkillSummariesAsync(workspace);
         var summary = Assert.Single(summaries);
         Assert.Equal("csharp-refactor", summary.Name);
         Assert.Equal("skill://csharp-refactor/SKILL.md", summary.SkillUri);
+    }
+
+    [Fact]
+    public async Task WorkspaceSkillsService_KbCyberdyneSkillReplacesTheDefault()
+    {
+        using var temp = TestDataRoot.Create();
+        var sourceRoot = temp.CreateKnowledgeRoot();
+        var skillRoot = Path.Combine(sourceRoot, "skills", "cyberdyne");
+        Directory.CreateDirectory(skillRoot);
+        await File.WriteAllTextAsync(Path.Combine(skillRoot, "SKILL.md"),
+            """
+            ---
+            name: cyberdyne
+            description: Workspace entry skill.
+            ---
+            # Cyberdyne
+            """);
+
+        var store = temp.CreateStore();
+        var workspace = await store.CreateWorkspaceAsync("Example Project", "example-project", sourceRoot);
+        var service = new WorkspaceSkillsService(temp.CreateKnowledgeIndex());
+
+        Assert.True(File.Exists(Path.Combine(WorkspaceSkillsService.DefaultSkillsRoot, "cyberdyne", "SKILL.md")));
+        var packages = await service.LoadPackagesAsync(workspace);
+        var entry = Assert.Single(packages, p => p.Skill.ProtocolSkill?.Name == "cyberdyne");
+        Assert.Equal("Workspace entry skill.", entry.Skill.ProtocolSkill?.Description);
     }
 
     [Fact]
