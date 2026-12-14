@@ -18,12 +18,43 @@ public sealed class KnowledgeIndexService
 
     public string GlobalKbRoot => _globalKbRoot;
 
-    public KnowledgeValidationResult ValidateMarkdown(string markdown, string? target = null)
+    public KnowledgeValidationResult ValidateMarkdown(string markdown, string? target = null, bool strict = true)
     {
         var relativePath = string.IsNullOrWhiteSpace(target)
             ? "document.md"
             : $"{target.Trim().Replace('\\', '/').Trim('/')}.md";
-        return _parser.ValidateMarkdown(markdown, relativePath: relativePath);
+        return _parser.ValidateMarkdown(markdown, relativePath: relativePath, strict: strict);
+    }
+
+    public KnowledgeValidationResult ValidateWorkspace(WorkspaceRecord workspace, bool strict = true)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+
+        var load = LoadDocuments(workspace, strictOverride: strict);
+        if (!string.Equals(load.Status, "ok", StringComparison.Ordinal))
+        {
+            var reason = load.Reason ?? "Knowledge is not configured.";
+            var diagnostic = new KnowledgeDiagnostic(
+                "KNOWLEDGE_NOT_CONFIGURED",
+                "fatal",
+                reason,
+                WorkspaceKnowledgeRoots.FallbackRootKey,
+                null,
+                null,
+                null,
+                null,
+                "knowledge",
+                null);
+            return new KnowledgeValidationResult("fatal", 1, 0, 0, 0, [diagnostic]);
+        }
+
+        var diagnostics = load.Diagnostics;
+        var fatal = diagnostics.Count(diagnostic => IsSeverity(diagnostic, "fatal"));
+        var errors = diagnostics.Count(diagnostic => IsSeverity(diagnostic, "error"));
+        var warnings = diagnostics.Count(diagnostic => IsSeverity(diagnostic, "warning"));
+        var info = diagnostics.Count(diagnostic => IsSeverity(diagnostic, "info"));
+        var state = fatal > 0 ? "fatal" : errors > 0 ? "errors" : warnings > 0 ? "warnings" : "ok";
+        return new KnowledgeValidationResult(state, fatal, errors, warnings, info, diagnostics);
     }
 
     public async Task<KnowledgeIndexSummary> RebuildWorkspaceAsync(
@@ -209,7 +240,7 @@ public sealed class KnowledgeIndexService
         return await _store.ReadDiagnosticsAsync(GetIndexPath(workspace.Key), severity, code, pathPrefix, limit, cancellationToken);
     }
 
-    private DocumentLoad LoadDocuments(WorkspaceRecord workspace)
+    private DocumentLoad LoadDocuments(WorkspaceRecord workspace, bool? strictOverride = null)
     {
         var configuredRoots = WorkspaceKnowledgeRoots.Resolve(workspace, _globalKbRoot);
         if (configuredRoots.Count == 0)
@@ -240,9 +271,10 @@ public sealed class KnowledgeIndexService
 
         var sourceRoot = roots.Length == 1 ? roots[0].Path : string.Join(";", roots.Select(root => $"{root.Key}={root.Path}"));
         var indexPath = GetIndexPath(workspace.Key);
+        var strict = strictOverride ?? (workspace.Knowledge?.StrictValidation ?? false);
         try
         {
-            var sourceResult = _parser.ParseRootsWithDiagnostics(roots);
+            var sourceResult = _parser.ParseRootsWithDiagnostics(roots, strict);
             var diagnostics = sourceResult.Diagnostics.Concat(missingDiagnostics).ToArray();
             var parseFatalCount = diagnostics.Count(diagnostic => IsSeverity(diagnostic, "fatal"));
             IReadOnlyList<KnowledgeDocument> resolved = parseFatalCount > 0

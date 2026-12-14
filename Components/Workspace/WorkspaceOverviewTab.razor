@@ -109,7 +109,22 @@
             {
                 <dl class="kv-grid">
                     <dt>Validation</dt>
-                    <dd><span class="status-pill @(Knowledge.ValidationState == "valid" ? "ok" : "warn")">@Knowledge.ValidationState</span></dd>
+                    <dd><span class="status-pill @(Knowledge.ValidationState == "ok" ? "ok" : "warn")">@Knowledge.ValidationState</span></dd>
+                    <dt>OKF Mode</dt>
+                    <dd>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <span class="status-pill @(IsStrictValidation ? "ok" : "")">@(IsStrictValidation ? "Strict OKF" : "Plain Markdown")</span>
+                            <form method="post" action="@($"/workspaces/{Uri.EscapeDataString(Workspace.Key)}/knowledge/strict")" data-enhance="false" style="display:inline;">
+                                <AntiforgeryToken />
+                                <input type="hidden" name="strict" value="@(IsStrictValidation ? "false" : "true")" />
+                                <button type="submit" class="ghost-button btn-sm">@(IsStrictValidation ? "Switch to Plain Markdown" : "Enable Strict OKF")</button>
+                            </form>
+                            @if (!IsStrictValidation)
+                            {
+                                <a class="ghost-button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "overview")}&validateStrict=1")">Validate OKF</a>
+                            }
+                        </div>
+                    </dd>
                     <dt>Graph</dt>
                     <dd>@Knowledge.DocumentCount documents, @Knowledge.EdgeCount edges</dd>
                     <dt>Diagnostics</dt>
@@ -137,6 +152,36 @@
             }
         </section>
     </div>
+
+    @if (StrictValidation is not null)
+    {
+        <section class="panel">
+            <div class="panel-heading">
+                <h2>Strict OKF Validation (On Demand)</h2>
+                <span class="status-pill @(StrictValidation.ValidationState == "ok" ? "ok" : "warn")">@StrictValidation.ValidationState &middot; @StrictValidation.ErrorCount err / @StrictValidation.WarningCount warn</span>
+            </div>
+            @if (StrictValidation.Diagnostics.Count == 0)
+            {
+                <p class="empty">All documents pass strict OKF validation.</p>
+            }
+            else
+            {
+                <div class="list">
+                    @foreach (var diagnostic in StrictValidation.Diagnostics.Take(20))
+                    {
+                        <div class="row">
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <span class="@WorkspaceUiFormatting.SeverityClass(diagnostic.Severity)">@diagnostic.Severity</span>
+                                <strong>@diagnostic.Code</strong>
+                                <span class="muted">@WorkspaceUiFormatting.TextOrDash(diagnostic.RelativePath)</span>
+                            </div>
+                            <span>@diagnostic.Message</span>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    }
 
     @if (Diagnostics.Count > 0)
     {
@@ -179,8 +224,13 @@
     public IReadOnlyList<KnowledgeDiagnostic> Diagnostics { get; set; } = [];
 
     [Parameter]
+    public KnowledgeValidationResult? StrictValidation { get; set; }
+
+    [Parameter]
     public IReadOnlyList<WorkspaceSkillSummary> Skills { get; set; } = [];
 
     [Parameter]
     public int DeadLinkCount { get; set; }
+
+    private bool IsStrictValidation => Workspace.Knowledge?.StrictValidation ?? false;
 }

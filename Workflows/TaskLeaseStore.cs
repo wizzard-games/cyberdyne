@@ -770,6 +770,57 @@ public sealed partial class TaskLeaseStore(
             Resource: TaskLeaseValidation.TaskResourceUri(taskId));
     }
 
+    /// <summary>
+    /// Deletes a task with its events, attachments, and input requests, then its attachment files.
+    /// A task that holds a live lease is refused unless <paramref name="leaseToken"/> matches it.
+    /// The audit trail goes with the task.
+    /// </summary>
+    public async Task<TaskActionResult> DeleteTaskAsync(
+        string workspaceKey,
+        string taskId,
+        string? leaseToken = null,
+        CancellationToken cancellationToken = default)
+    {
+        TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
+        taskId = TaskLeaseValidation.RequireText(taskId, "Task id is required.");
+        leaseToken = TaskLeaseValidation.Clean(leaseToken);
+        var now = _timeProvider.GetUtcNow();
+
+        await using var connection = await OpenForWriteAsync(workspaceKey, cancellationToken);
+        await using var tx = await WorkspaceSqlite.BeginImmediateTransactionAsync(connection, cancellationToken);
+
+        var existing = await ReadTaskRowAsync(connection, tx, workspaceKey, taskId, now, cancellationToken)
+            ?? throw new InvalidOperationException($"Task '{taskId}' was not found.");
+        if (existing.HasActiveLease)
+        {
+            if (leaseToken is null)
+            {
+                throw new InvalidOperationException(
+                    $"Task '{taskId}' is leased by '{existing.Lease!.Holder}' until {existing.Lease.ExpiresAt:O}. Pass its leaseToken, or release the lease first.");
+            }
+
+            TaskLeaseValidation.RequireActiveLease(existing, leaseToken);
+        }
+
+        foreach (var table in (string[])["agent_task_events", "agent_task_attachments", "agent_task_requests", "agent_tasks"])
+        {
+            await using var delete = connection.CreateCommand();
+            delete.Transaction = tx;
+            delete.CommandText = $"delete from {table} where workspace_key = $workspace_key and task_id = $task_id;";
+            delete.Parameters.AddWithValue("$workspace_key", workspaceKey);
+            delete.Parameters.AddWithValue("$task_id", taskId);
+            await delete.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await tx.CommitAsync(cancellationToken);
+        _notifier?.NotifyTaskChanged(workspaceKey, taskId);
+        TryDeleteAttachmentDirectory(workspaceKey, taskId);
+        return new TaskActionResult(
+            taskId,
+            "deleted",
+            $"Deleted task '{taskId}' ({existing.Events.Count} events, {existing.Attachments.Count} attachments, {existing.Requests.Count} input requests).");
+    }
+
     public async Task<AgentTask?> GetTaskAsync(
         string workspaceKey,
         string taskId,

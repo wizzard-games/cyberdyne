@@ -11,6 +11,12 @@ public sealed record WorkspaceKnowledgeConfig
     public WorkspaceDocumentRef? Plan { get; init; }
 
     public WorkspaceDocumentRef? Todo { get; init; }
+
+    /// <summary>
+    /// When true, missing OKF frontmatter, missing <c>type</c>, and reserved filenames are enforced
+    /// during indexing and saves. Defaults to false so plain Markdown folders work out of the box.
+    /// </summary>
+    public bool StrictValidation { get; init; }
 }
 
 public sealed record WorkspaceKnowledgeRoot(

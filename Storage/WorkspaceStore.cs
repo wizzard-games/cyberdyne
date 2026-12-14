@@ -98,6 +98,28 @@ public sealed class WorkspaceStore
         return workspace;
     }
 
+    public async Task<WorkspaceRecord> SetStrictValidationAsync(
+        string key,
+        bool strictValidation,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await GetWorkspaceAsync(key, cancellationToken)
+            ?? throw new ArgumentException($"Workspace '{key}' was not found.");
+
+        var knowledge = (existing.Knowledge ?? new WorkspaceKnowledgeConfig()) with
+        {
+            StrictValidation = strictValidation
+        };
+        var updated = existing with
+        {
+            Knowledge = knowledge,
+            UpdatedAt = _timeProvider.GetUtcNow()
+        };
+
+        await WriteReplaceJsonAsync(WorkspaceFile(existing.Key), updated, cancellationToken);
+        return updated;
+    }
+
     private string WorkspacesRoot() => Path.Combine(_dataRoot, "workspaces");
 
     private string WorkspaceDirectory(string key) => Path.Combine(WorkspacesRoot(), key);
@@ -148,6 +170,32 @@ public sealed class WorkspaceStore
         {
             TryDeleteFile(tempFile);
             throw new ArgumentException($"Workspace '{key}' already exists.");
+        }
+        catch
+        {
+            TryDeleteFile(tempFile);
+            throw;
+        }
+    }
+
+    private static async Task WriteReplaceJsonAsync<T>(string file, T value, CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(file);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            throw new ArgumentException("File path must include a directory.", nameof(file));
+        }
+
+        Directory.CreateDirectory(directory);
+        var tempFile = Path.Combine(directory, $"{Path.GetFileName(file)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var stream = File.Create(tempFile))
+            {
+                await JsonSerializer.SerializeAsync(stream, value, CyberdyneJson.Indented, cancellationToken);
+            }
+
+            File.Move(tempFile, file, overwrite: true);
         }
         catch
         {

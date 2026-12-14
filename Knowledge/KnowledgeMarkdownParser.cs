@@ -7,26 +7,27 @@ public sealed partial class KnowledgeMarkdownParser
 {
     private static readonly StringComparer IdComparer = StringComparer.OrdinalIgnoreCase;
 
-    public IReadOnlyList<KnowledgeDocument> ParseDirectory(string rootPath)
+    public IReadOnlyList<KnowledgeDocument> ParseDirectory(string rootPath, bool strict = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
-        return ParseRoots([new ResolvedKnowledgeRoot(WorkspaceKnowledgeRoots.FallbackRootKey, rootPath, "repo", null)]);
+        return ParseRoots([new ResolvedKnowledgeRoot(WorkspaceKnowledgeRoots.FallbackRootKey, rootPath, "repo", null)], strict);
     }
 
     public KnowledgeValidationResult ValidateMarkdown(
         string markdown,
         string libraryKey = WorkspaceKnowledgeRoots.FallbackRootKey,
-        string relativePath = "document.md")
+        string relativePath = "document.md",
+        bool strict = true)
     {
         var root = new ResolvedKnowledgeRoot(libraryKey, Directory.GetCurrentDirectory(), "repo", "/");
         var diagnostics = new List<KnowledgeDiagnostic>();
-        _ = ParseText(root, relativePath.Replace('\\', '/'), markdown, DateTimeOffset.UtcNow, diagnostics);
+        _ = ParseText(root, relativePath.Replace('\\', '/'), markdown, DateTimeOffset.UtcNow, diagnostics, strict);
         return ValidationResult(diagnostics);
     }
 
-    public IReadOnlyList<KnowledgeDocument> ParseRoots(IReadOnlyList<ResolvedKnowledgeRoot> roots)
+    public IReadOnlyList<KnowledgeDocument> ParseRoots(IReadOnlyList<ResolvedKnowledgeRoot> roots, bool strict = false)
     {
-        var result = ParseRootsWithDiagnostics(roots);
+        var result = ParseRootsWithDiagnostics(roots, strict);
         var fatal = result.Diagnostics.FirstOrDefault(diagnostic => IsSeverity(diagnostic, "fatal"));
         if (fatal is not null)
         {
@@ -36,7 +37,7 @@ public sealed partial class KnowledgeMarkdownParser
         return result.Documents;
     }
 
-    public KnowledgeParseResult ParseRootsWithDiagnostics(IReadOnlyList<ResolvedKnowledgeRoot> roots)
+    public KnowledgeParseResult ParseRootsWithDiagnostics(IReadOnlyList<ResolvedKnowledgeRoot> roots, bool strict = false)
     {
         ArgumentNullException.ThrowIfNull(roots);
 
@@ -44,7 +45,7 @@ public sealed partial class KnowledgeMarkdownParser
         var documents = new List<KnowledgeDocument>();
         foreach (var root in roots)
         {
-            documents.AddRange(ParseRoot(root, diagnostics));
+            documents.AddRange(ParseRoot(root, diagnostics, strict));
         }
 
         var resolved = ResolveTargets(roots, documents, diagnostics);
@@ -54,7 +55,8 @@ public sealed partial class KnowledgeMarkdownParser
 
     private static IEnumerable<KnowledgeDocument> ParseRoot(
         ResolvedKnowledgeRoot sourceRoot,
-        List<KnowledgeDiagnostic> diagnostics)
+        List<KnowledgeDiagnostic> diagnostics,
+        bool strict)
     {
         var root = Path.GetFullPath(sourceRoot.Path);
         if (!Directory.Exists(root))
@@ -66,18 +68,19 @@ public sealed partial class KnowledgeMarkdownParser
             .EnumerateFiles(root, "*.md", SearchOption.AllDirectories)
             .Where(file => !IsIgnored(root, file))
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
-            .Select(file => ParseFile(sourceRoot with { Path = root }, file, diagnostics));
+            .Select(file => ParseFile(sourceRoot with { Path = root }, file, diagnostics, strict));
     }
 
     private static KnowledgeDocument ParseFile(
         ResolvedKnowledgeRoot sourceRoot,
         string file,
-        List<KnowledgeDiagnostic> diagnostics)
+        List<KnowledgeDiagnostic> diagnostics,
+        bool strict)
     {
         var text = File.ReadAllText(file);
         var relativePath = ToRelativePath(sourceRoot.Path, file);
         var modifiedUtc = new DateTimeOffset(File.GetLastWriteTimeUtc(file), TimeSpan.Zero);
-        return ParseText(sourceRoot, relativePath, text, modifiedUtc, diagnostics);
+        return ParseText(sourceRoot, relativePath, text, modifiedUtc, diagnostics, strict);
     }
 
     private static KnowledgeDocument ParseText(
@@ -85,10 +88,11 @@ public sealed partial class KnowledgeMarkdownParser
         string relativePath,
         string text,
         DateTimeOffset modifiedUtc,
-        List<KnowledgeDiagnostic> diagnostics)
+        List<KnowledgeDiagnostic> diagnostics,
+        bool strict)
     {
         var frontMatter = FrontMatter.Parse(text, out var body);
-        AddFrontMatterDiagnostics(sourceRoot, relativePath, frontMatter, diagnostics);
+        AddFrontMatterDiagnostics(sourceRoot, relativePath, frontMatter, diagnostics, strict);
         var conceptId = ConceptId(sourceRoot, relativePath);
         var legacyId = frontMatter.GetScalar("id");
         var id = legacyId ?? InternalDocumentId(sourceRoot, conceptId);
@@ -99,7 +103,8 @@ public sealed partial class KnowledgeMarkdownParser
         var title = frontMatter.GetScalar("title")
             ?? (isSkillManifest || string.Equals(kind, "skill", StringComparison.OrdinalIgnoreCase)
                 ? frontMatter.GetScalar("name")
-                : null);
+                : null)
+            ?? ExtractFirstHeading(body);
         var status = frontMatter.GetScalar("status");
         var edges = ExtractLinkEdges(id, body).ToList();
         var queryView = ExtractQueryViewManifest(id, kind, frontMatter, body);
@@ -121,7 +126,7 @@ public sealed partial class KnowledgeMarkdownParser
             }
         }
 
-        AddOkfDiagnostics(sourceRoot, relativePath, frontMatter, conceptId, kind, diagnostics);
+        AddOkfDiagnostics(sourceRoot, relativePath, frontMatter, conceptId, kind, diagnostics, strict);
         var aliases = new[]
             {
                 conceptId,
@@ -247,6 +252,11 @@ public sealed partial class KnowledgeMarkdownParser
                     "markdown",
                     match.Groups["label"].Value.Trim(),
                     1);
+                continue;
+            }
+
+            if (IsLocalAssetTarget(target))
+            {
                 continue;
             }
 
@@ -516,6 +526,7 @@ public sealed partial class KnowledgeMarkdownParser
         {
             var segment = segments[i];
             if (segment is ".git" or ".vs" or "bin" or "obj" or "node_modules" or "_mcpprobe"
+                or ".obsidian" or ".trash" or ".venv" or "venv" or "dist" or ".docusaurus" or ".next"
                 || segment.StartsWith(".tmpbuild", StringComparison.OrdinalIgnoreCase)
                 || segment.StartsWith(".tmpsdk", StringComparison.OrdinalIgnoreCase))
             {
@@ -627,15 +638,67 @@ public sealed partial class KnowledgeMarkdownParser
             || fileName.Equals("CLAUDE.md", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly HashSet<string> NonMarkdownAssetExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".bmp",
+        ".pdf", ".zip", ".tar", ".gz", ".csv", ".tsv", ".xlsx", ".docx", ".pptx",
+        ".mp4", ".webm", ".mov", ".mp3", ".wav",
+        ".json", ".yaml", ".yml", ".toml", ".xml", ".html", ".htm", ".css", ".js", ".ts", ".tsx", ".jsx",
+        ".cs", ".csproj", ".sln", ".slnx", ".razor", ".py", ".go", ".rs", ".java", ".sh", ".ps1", ".bat", ".sql", ".txt"
+    };
+
+    private static bool IsLocalAssetTarget(string target)
+    {
+        var pathPart = target.Split('?', 2)[0].Split('#', 2)[0].Trim();
+        if (pathPart.Length == 0 || pathPart.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var extension = Path.GetExtension(pathPart);
+        if (string.IsNullOrEmpty(extension))
+        {
+            return false;
+        }
+
+        return NonMarkdownAssetExtensions.Contains(extension)
+            || pathPart.Contains('/', StringComparison.Ordinal)
+            || pathPart.Contains('\\', StringComparison.Ordinal);
+    }
+
+    private static string? ExtractFirstHeading(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        foreach (var line in SplitLines(StripFencedCodeBlocks(body)))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length > 2 && trimmed[0] == '#' && trimmed[1] == ' ')
+            {
+                var heading = trimmed[2..].Trim().TrimEnd('#').Trim();
+                if (heading.Length > 0)
+                {
+                    return heading;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static void AddFrontMatterDiagnostics(
         ResolvedKnowledgeRoot root,
         string relativePath,
         FrontMatter frontMatter,
-        List<KnowledgeDiagnostic> diagnostics)
+        List<KnowledgeDiagnostic> diagnostics,
+        bool strict)
     {
         if (!frontMatter.HasBlock)
         {
-            if (!IsBootstrapDoc(relativePath))
+            if (strict && !IsBootstrapDoc(relativePath))
             {
                 diagnostics.Add(Diagnostic(
                     "OKF_FRONTMATTER_MISSING",
@@ -689,12 +752,14 @@ public sealed partial class KnowledgeMarkdownParser
         FrontMatter frontMatter,
         string conceptId,
         string kind,
-        List<KnowledgeDiagnostic> diagnostics)
+        List<KnowledgeDiagnostic> diagnostics,
+        bool strict)
     {
         var isSkillManifest = IsSkillManifest(relativePath);
         var isBootstrapDoc = IsBootstrapDoc(relativePath);
 
-        if (frontMatter.HasBlock
+        if (strict
+            && frontMatter.HasBlock
             && string.IsNullOrWhiteSpace(frontMatter.GetScalar("type"))
             && !isSkillManifest
             && !isBootstrapDoc)
@@ -710,7 +775,7 @@ public sealed partial class KnowledgeMarkdownParser
 
         var hasTitle = !string.IsNullOrWhiteSpace(frontMatter.GetScalar("title"))
             || (isSkillManifest && !string.IsNullOrWhiteSpace(frontMatter.GetScalar("name")));
-        if (frontMatter.HasBlock && !hasTitle && !isBootstrapDoc)
+        if (strict && frontMatter.HasBlock && !hasTitle && !isBootstrapDoc)
         {
             diagnostics.Add(Diagnostic(
                 "OKF_TITLE_MISSING",
@@ -721,7 +786,7 @@ public sealed partial class KnowledgeMarkdownParser
                 "okf"));
         }
 
-        if (frontMatter.HasBlock && string.IsNullOrWhiteSpace(frontMatter.GetScalar("description")) && !isBootstrapDoc)
+        if (strict && frontMatter.HasBlock && string.IsNullOrWhiteSpace(frontMatter.GetScalar("description")) && !isBootstrapDoc)
         {
             diagnostics.Add(Diagnostic(
                 "OKF_DESCRIPTION_MISSING",
@@ -733,7 +798,8 @@ public sealed partial class KnowledgeMarkdownParser
         }
 
         var fileName = Path.GetFileName(relativePath);
-        if ((fileName.Equals("index.md", StringComparison.OrdinalIgnoreCase)
+        if (strict
+            && (fileName.Equals("index.md", StringComparison.OrdinalIgnoreCase)
                 || fileName.Equals("log.md", StringComparison.OrdinalIgnoreCase))
             && !string.Equals(kind, "workspace_index", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(kind, "log", StringComparison.OrdinalIgnoreCase))

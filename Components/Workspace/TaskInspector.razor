@@ -213,6 +213,13 @@
                     <button type="submit" class="danger-button btn-sm">Force Release Lease</button>
                 </form>
             }
+            @if (!Task.HasActiveLease)
+            {
+                <form method="post" action="@WorkspaceUiFormatting.TaskDeleteAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:6px;" onsubmit="return confirm('Delete this task with its events, attachments and input requests? This cannot be undone.');">
+                    <AntiforgeryToken />
+                    <button type="submit" class="danger-button btn-sm">Delete Task</button>
+                </form>
+            }
         </div>;
 
     private RenderFragment AttachmentUpload() =>

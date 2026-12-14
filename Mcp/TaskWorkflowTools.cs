@@ -234,6 +234,23 @@ public sealed class TaskWorkflowTools
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }
 
+    [McpServerTool(ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Deletes a task for good: its events, attachments (with their files), and input requests go with it, so no audit trail remains. Works in any state. A task that holds a live lease is refused unless you pass its leaseToken; an expired lease does not block.")]
+    public static async Task<string> task_delete(
+        string taskId,
+        TaskLeaseStore tasks,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        string? leaseToken = null)
+    {
+        var result = await tasks.DeleteTaskAsync(
+            workspaceContext.GetWorkspaceKey(),
+            taskId,
+            leaseToken,
+            cancellationToken);
+        return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
+    }
+
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
     [Description("Attaches a file (a screenshot, log, design, or other evidence) to a task. Give exactly one source: sourcePath (an absolute path inside the workspace or one of its linked git worktrees, preferred for screenshots on disk) or contentBase64. Max 20 MB. Works in any task state and needs no lease. role: evidence (default; what the task did), design (a mockup for the user to sign off before the UI is built), or asset (an output of the task). Put what to judge in description.")]
     public static Task<string> task_attachment_add(

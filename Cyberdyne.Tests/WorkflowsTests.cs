@@ -221,6 +221,84 @@ public sealed class WorkflowsTests
     }
 
     [Fact]
+    public async Task DeleteTask_RemovesRowsAndFilesAndGuardsLiveLease()
+    {
+        using var temp = TestDataRoot.Create();
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero));
+        var store = temp.CreateTaskLeaseStore(clock);
+        var doomed = await store.CreateTaskAsync("cyberdyne", "Throwaway", "TEST");
+        var kept = await store.CreateTaskAsync("cyberdyne", "Keep me", "Stays");
+        await store.AddAttachmentAsync("cyberdyne", doomed.TaskId, "shot.png", new MemoryStream([1, 2, 3]));
+        await store.AddAttachmentAsync("cyberdyne", kept.TaskId, "kept.log", new MemoryStream("ok"u8.ToArray()));
+        var claim = await store.ClaimTaskAsync("cyberdyne", doomed.TaskId, "session-1", ttlSeconds: 300);
+        await store.CreateInputRequestAsync(
+            "cyberdyne",
+            doomed.TaskId,
+            claim.LeaseToken!,
+            "Which?",
+            [new TaskInputField("pick", "Pick", TaskInputFieldKinds.Choice, ["a", "b"])]);
+
+        // A live lease blocks a delete without its token, and with a wrong one.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.DeleteTaskAsync("cyberdyne", doomed.TaskId));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.DeleteTaskAsync("cyberdyne", doomed.TaskId, "lease-wrong"));
+        Assert.NotNull(await store.GetTaskAsync("cyberdyne", doomed.TaskId));
+
+        var result = await store.DeleteTaskAsync("cyberdyne", doomed.TaskId, claim.LeaseToken);
+        Assert.Equal("deleted", result.State);
+        Assert.Null(result.Resource);
+        Assert.Null(await store.GetTaskAsync("cyberdyne", doomed.TaskId));
+        Assert.False(Directory.Exists(Path.Combine(temp.Root, "workspaces", "cyberdyne", "attachments", doomed.TaskId)));
+
+        var dbPath = Path.Combine(temp.Root, "workspaces", "cyberdyne", "workflow.sqlite");
+        await using (var connection = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            foreach (var table in new[] { "agent_tasks", "agent_task_events", "agent_task_attachments", "agent_task_requests" })
+            {
+                await using var count = connection.CreateCommand();
+                count.CommandText = $"select count(*) from {table} where task_id = $task_id;";
+                count.Parameters.AddWithValue("$task_id", doomed.TaskId);
+                Assert.Equal(0L, (long)(await count.ExecuteScalarAsync())!);
+            }
+        }
+
+        // The other task keeps its rows and files.
+        var keptAfter = await store.GetTaskAsync("cyberdyne", kept.TaskId);
+        Assert.Single(keptAfter!.Attachments);
+        Assert.NotEmpty(keptAfter.Events);
+        Assert.NotNull(await store.OpenAttachmentAsync("cyberdyne", kept.TaskId, keptAfter.Attachments[0].AttachmentId));
+
+        // An expired lease does not block; a missing task is an error.
+        await store.ClaimTaskAsync("cyberdyne", kept.TaskId, "session-2", ttlSeconds: 60);
+        clock.Advance(TimeSpan.FromSeconds(61));
+        await store.DeleteTaskAsync("cyberdyne", kept.TaskId);
+        Assert.Null(await store.GetTaskAsync("cyberdyne", kept.TaskId));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.DeleteTaskAsync("cyberdyne", kept.TaskId));
+    }
+
+    [Fact]
+    public async Task TaskDeleteMcpTool_RefusesLiveLeaseWithoutToken()
+    {
+        using var temp = TestDataRoot.Create();
+        var tasks = temp.CreateTaskLeaseStore(new ManualTimeProvider(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero)));
+        var context = TestHttpContext.ContextFor("cyberdyne");
+        Assert.Contains("task_delete", McpCatalog.AllToolNames);
+
+        var created = await tasks.CreateTaskAsync("cyberdyne", "Throwaway", "TEST");
+        var claim = await tasks.ClaimTaskAsync("cyberdyne", created.TaskId, "session-1");
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TaskWorkflowTools.task_delete(created.TaskId, tasks, context, CancellationToken.None));
+        Assert.Contains("leaseToken", refused.Message, StringComparison.Ordinal);
+
+        var json = await TaskWorkflowTools.task_delete(created.TaskId, tasks, context, CancellationToken.None, leaseToken: claim.LeaseToken);
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal(created.TaskId, doc.RootElement.GetProperty("taskId").GetString());
+        Assert.Equal("deleted", doc.RootElement.GetProperty("state").GetString());
+        Assert.Null(await tasks.GetTaskAsync("cyberdyne", created.TaskId));
+    }
+
+    [Fact]
     public async Task TaskAttachmentMcpTools_ReturnImagesAndText()
     {
         using var temp = TestDataRoot.Create();

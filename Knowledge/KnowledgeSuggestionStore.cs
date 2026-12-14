@@ -91,7 +91,7 @@ public sealed class KnowledgeSuggestionStore
                 return new KnowledgeSuggestionCreateResult(false, Error: patched.Error ?? "Patch failed to apply.");
             }
 
-            validation = _mutations.ValidateForTarget(patched.Content, target);
+            validation = _mutations.ValidateForTarget(patched.Content, target, workspace.Knowledge?.StrictValidation ?? false);
             if (KnowledgeMutationService.HasBlockingValidationErrors(validation))
             {
                 return new KnowledgeSuggestionCreateResult(
@@ -105,7 +105,7 @@ public sealed class KnowledgeSuggestionStore
         }
         else
         {
-            validation = _mutations.ValidateForTarget(markdown!, target);
+            validation = _mutations.ValidateForTarget(markdown!, target, workspace.Knowledge?.StrictValidation ?? false);
             if (KnowledgeMutationService.HasBlockingValidationErrors(validation))
             {
                 return new KnowledgeSuggestionCreateResult(
@@ -336,7 +336,7 @@ public sealed class KnowledgeSuggestionStore
                     DiffHunks: []);
             }
 
-            var validation = _mutations.ValidateForTarget(patched.Content, target);
+            var validation = _mutations.ValidateForTarget(patched.Content, target, workspace.Knowledge?.StrictValidation ?? false);
             var hasBlocking = KnowledgeMutationService.HasBlockingValidationErrors(validation);
             var diff = KnowledgePatchEngine.BuildDiff(currentContent, patched.Content);
             return new KnowledgeSuggestionPreview(
@@ -351,7 +351,7 @@ public sealed class KnowledgeSuggestionStore
 
         // Write
         var proposed = suggestion.Markdown ?? string.Empty;
-        var writeValidation = _mutations.ValidateForTarget(proposed, target);
+        var writeValidation = _mutations.ValidateForTarget(proposed, target, workspace.Knowledge?.StrictValidation ?? false);
         var writeBlocking = KnowledgeMutationService.HasBlockingValidationErrors(writeValidation);
         var writeDiff = KnowledgePatchEngine.BuildDiff(currentContent, proposed);
         return new KnowledgeSuggestionPreview(

@@ -65,7 +65,7 @@ else
             @switch (ActiveTab)
             {
                 case "overview":
-                    <WorkspaceOverviewTab Workspace="@_workspace" Counts="@_counts" Tasks="@_tasks" Knowledge="@_knowledge" Diagnostics="@_diagnostics" Skills="@_skills" DeadLinkCount="@_deadLinks.Count" />
+                    <WorkspaceOverviewTab Workspace="@_workspace" Counts="@_counts" Tasks="@_tasks" Knowledge="@_knowledge" Diagnostics="@_diagnostics" StrictValidation="@_strictValidation" Skills="@_skills" DeadLinkCount="@_deadLinks.Count" />
                     break;
                 case "tasks":
                     <WorkspaceTasksTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" FilteredTasks="@FilteredTasks" SelectedTask="@_selectedTask" SelectedTaskId="@SelectedTaskId" SelectedTaskState="@SelectedTaskState" ShowCreateTask="@ShowCreateTask" />
@@ -103,6 +103,7 @@ else
     private KnowledgeIndexSummary? _knowledge;
     private IReadOnlyList<KnowledgeDeadLink> _deadLinks = [];
     private IReadOnlyList<KnowledgeDiagnostic> _diagnostics = [];
+    private KnowledgeValidationResult? _strictValidation;
     private IReadOnlyList<WorkspaceSkillSummary> _skills = [];
     private IReadOnlyList<AgentTask> _tasks = [];
     private IReadOnlyList<WorktreeTaskSummary> _worktrees = [];
@@ -137,6 +138,7 @@ else
     {
         var workspaceChanged = !string.Equals(_loadedWorkspaceKey, WorkspaceKey, StringComparison.Ordinal);
         var forceRefresh = string.Equals(GetQueryParam("refresh", ""), "1", StringComparison.Ordinal);
+        var validateStrict = string.Equals(GetQueryParam("validateStrict", ""), "1", StringComparison.Ordinal);
 
         _workspace = await Store.GetWorkspaceAsync(WorkspaceKey);
         if (_workspace is null)
@@ -152,6 +154,7 @@ else
                 ? await KnowledgeIndex.GetDeadLinksAsync(_workspace)
                 : [];
             _diagnostics = _knowledge.DiagnosticPreview;
+            _strictValidation = null;
             try
             {
                 _skills = await SkillsService.ListSkillSummariesAsync(_workspace);
@@ -174,6 +177,9 @@ else
         _pendingSuggestionCount = _suggestions.Count(s => s.Status == KnowledgeSuggestionStatuses.Pending);
 
         ParseQueryParameters();
+        _strictValidation = validateStrict && ActiveTab == "overview"
+            ? KnowledgeIndex.ValidateWorkspace(_workspace, strict: true)
+            : null;
         await HydrateActiveTabAsync();
     }
 
