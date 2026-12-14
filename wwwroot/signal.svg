@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 160" preserveAspectRatio="none" aria-hidden="true">
+  <style>
+    /* Keep fine lines legible when the header compresses the viewBox vertically. */
+    g > path { vector-effect: non-scaling-stroke; }
+    .ribbon > path { opacity: 0.55; }
+  </style>
   <defs>
     <path id="lead" pathLength="1000" d="M0 92 C140 108 265 168 410 88 S575 12 710 90 S835 34 940 62"/>
     <path id="harmonic" pathLength="1000" d="M220 118 C360 60 490 128 640 68 S815 24 940 52"/>
@@ -53,14 +58,14 @@
 
   <!-- Secondary mint harmonic curves -->
   <g fill="none">
-    <use href="#harmonic" stroke="url(#cd-mint)" stroke-width="0.9" stroke-opacity="0.34"/>
+    <use href="#harmonic" stroke="url(#cd-mint)" stroke-width="1.8" stroke-opacity="0.34"/>
     <path d="M220 113.0 C360 67.0 490 119.0 640 73.0 S815 31.0 940 56.0" stroke="url(#cd-mint)" stroke-width="0.9" stroke-opacity="0.24"/>
     <path d="M220 108.0 C360 74.0 490 110.0 640 78.0 S815 38.0 940 60.0" stroke="url(#cd-mint)" stroke-width="0.9" stroke-opacity="0.14"/>
   </g>
 
   <!-- Primary crimson signal ribbon -->
-  <g fill="none">
-    <use href="#lead" stroke="url(#cd-lead)" stroke-width="1.25" stroke-opacity="0.85"/>
+  <g class="ribbon" fill="none">
+    <use href="#lead" stroke="url(#cd-lead)" stroke-width="2.3" stroke-opacity="0.85"/>
     <path d="M0 93.5 C140 104.7 265 163.9 410 89.1 S575 12.7 710 87.7 S835 35.2 940 63.6" stroke="url(#cd-wave)" stroke-width="0.95" stroke-opacity="0.62"/>
     <path d="M0 95.0 C140 101.4 265 159.8 410 90.3 S575 14.8 710 85.5 S835 36.4 940 65.1" stroke="url(#cd-wave)" stroke-width="0.8" stroke-opacity="0.49"/>
     <path d="M0 96.4 C140 98.1 265 155.7 410 91.4 S575 18.2 710 83.2 S835 37.7 940 66.7" stroke="url(#cd-wave)" stroke-width="0.8" stroke-opacity="0.47"/>
