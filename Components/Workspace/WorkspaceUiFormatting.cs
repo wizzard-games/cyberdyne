@@ -103,6 +103,9 @@ internal static class WorkspaceUiFormatting
     public static string TaskForceReleaseAction(string workspaceKey, string taskId) =>
         $"/workspaces/{Uri.EscapeDataString(workspaceKey)}/tasks/{Uri.EscapeDataString(taskId)}/release";
 
+    public static string TaskDeleteAction(string workspaceKey, string taskId) =>
+        $"/workspaces/{Uri.EscapeDataString(workspaceKey)}/tasks/{Uri.EscapeDataString(taskId)}/delete";
+
     public static string TaskRequestAnswerAction(string workspaceKey, string taskId, string requestId) =>
         $"/workspaces/{Uri.EscapeDataString(workspaceKey)}/tasks/{Uri.EscapeDataString(taskId)}/requests/{Uri.EscapeDataString(requestId)}/answer";
 

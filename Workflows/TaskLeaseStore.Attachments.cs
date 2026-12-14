@@ -414,6 +414,30 @@ public sealed partial class TaskLeaseStore
         return Path.Combine(_dataRoot, "workspaces", workspaceKey, "attachments", taskId, attachmentId);
     }
 
+    private void TryDeleteAttachmentDirectory(string workspaceKey, string taskId)
+    {
+        // A task id that is not a slug cannot have attachments, and must not name a path.
+        if (!WorkspaceKeys.IsValid(taskId))
+        {
+            return;
+        }
+
+        try
+        {
+            var directory = Path.Combine(_dataRoot, "workspaces", workspaceKey, "attachments", taskId);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static void TryDeleteFile(string path)
     {
         try
