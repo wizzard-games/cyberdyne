@@ -1,12 +1,26 @@
+@using Cyberdyne.Storage
 @using Cyberdyne.Workflows
 @using Cyberdyne.Workspaces
+@inject WorkspaceStore WorkspaceStore
+@inject GitLocalMerger LocalMerger
+@inject TaskLeaseStore TaskLeases
+@inject NavigationManager Navigation
 
 @{
     var isDesign = TaskSignOffRules.HasDesigns(Task);
+    var hasDiffContext = !string.IsNullOrWhiteSpace(Task.Worktree?.Branch)
+        || !string.IsNullOrWhiteSpace(Task.Worktree?.BaseSha)
+        || !string.IsNullOrWhiteSpace(Task.Worktree?.HeadSha);
 }
 
 <div class="inspector-section">
-    <h4>Review &amp; Sign-Off</h4>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <h4 style="margin:0;">Review &amp; Sign-Off</h4>
+        @if (hasDiffContext)
+        {
+            <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.DiffUrl(WorkspaceKey, taskId: Task.TaskId)">View Diff &rarr;</a>
+        }
+    </div>
     <div class="review-box @WorkspaceUiFormatting.ReviewBoxClass(Task.State)">
         @if (Task.Review is not null)
         {
@@ -58,7 +72,64 @@
         }
         else if (Task.State == TaskLeaseStates.Approved)
         {
-            <form method="post" action="@WorkspaceUiFormatting.TaskCompleteAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:6px;">
+            @if (!string.IsNullOrWhiteSpace(Task.Worktree?.Branch))
+            {
+                <div style="margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                        <strong>Local Merge (Guarded)</strong>
+                        <span class="branch-chip">@Task.Worktree.Branch</span>
+                    </div>
+                    <p class="muted" style="margin:0 0 8px;font-size:0.8rem;">
+                        Refuses dirty target checkouts or conflicts without modifying files. Merges locally and marks the Task completed.
+                    </p>
+                    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:0.8rem;">
+                        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                            <input type="checkbox" @bind="_fastForwardOnly" />
+                            <span>Fast-forward only</span>
+                        </label>
+                        @if (!string.IsNullOrWhiteSpace(Task.Worktree.Path))
+                        {
+                            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                                <input type="checkbox" @bind="_removeWorktree" />
+                                <span>Remove linked worktree if clean</span>
+                            </label>
+                        }
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="success-button btn-sm" disabled="@_merging" @onclick="MergeAndCompleteAsync">
+                            @(_merging ? "Merging..." : $"Merge {Task.Worktree.Branch} & Complete")
+                        </button>
+                    </div>
+
+                    @if (_mergeResult is not null)
+                    {
+                        @if (_mergeResult.Ok)
+                        {
+                            <p style="margin:8px 0 0;font-size:0.8rem;color:var(--state-approved-text);">
+                                Merged into <code>@_mergeResult.TargetBranch</code> at <code>@WorkspaceUiFormatting.ShortSha(_mergeResult.MergeCommit)</code>.
+                                @if (!string.IsNullOrWhiteSpace(_mergeResult.Warning))
+                                {
+                                    <span class="muted"> @_mergeResult.Warning</span>
+                                }
+                            </p>
+                        }
+                        else
+                        {
+                            <p style="margin:8px 0 6px;font-size:0.8rem;color:var(--state-changes-text);">@_mergeResult.Error</p>
+                            @if (!string.IsNullOrWhiteSpace(_mergeResult.HarnessPrompt))
+                            {
+                                var promptId = $"merge-prompt-{WorkspaceUiFormatting.SanitizeDomId(Task.TaskId)}";
+                                <div style="display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;">
+                                    <code id="@promptId" style="flex:1 1 220px;white-space:pre-wrap;padding:6px 8px;border-radius:6px;background:var(--bg-code);border:1px solid var(--border);font-size:0.76rem;">@_mergeResult.HarnessPrompt</code>
+                                    <button type="button" class="secondary-button btn-sm" data-copy-target="@promptId">Copy Prompt</button>
+                                </div>
+                            }
+                        }
+                    }
+                </div>
+            }
+
+            <form method="post" action="@WorkspaceUiFormatting.TaskCompleteAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:10px;">
                 <AntiforgeryToken />
                 <input type="hidden" name="actorId" value="ui" />
                 <label>
@@ -70,7 +141,7 @@
                     <input type="text" name="note" placeholder="Merged to main" autocomplete="off" />
                 </label>
                 <div class="form-actions">
-                    <button type="submit" class="success-button btn-sm">Mark Completed</button>
+                    <button type="submit" class="secondary-button btn-sm">Mark Completed Manually</button>
                 </div>
             </form>
         }
@@ -86,4 +157,58 @@
 
     [Parameter]
     public string ReturnTab { get; set; } = "tasks";
+
+    private bool _fastForwardOnly;
+    private bool _removeWorktree = true;
+    private bool _merging;
+    private GitLocalMergeResult? _mergeResult;
+
+    private async Task MergeAndCompleteAsync()
+    {
+        if (Task.State != TaskLeaseStates.Approved || string.IsNullOrWhiteSpace(Task.Worktree?.Branch))
+        {
+            return;
+        }
+
+        _merging = true;
+        _mergeResult = null;
+        try
+        {
+            var workspace = await WorkspaceStore.GetWorkspaceAsync(WorkspaceKey);
+            if (workspace is null || string.IsNullOrWhiteSpace(workspace.RootPath))
+            {
+                _mergeResult = new GitLocalMergeResult(false, Error: "Workspace has no root path configured.");
+                return;
+            }
+
+            var result = await LocalMerger.MergeAsync(
+                workspace.RootPath,
+                new GitLocalMergeRequest(
+                    SourceBranch: Task.Worktree.Branch,
+                    WorktreePath: Task.Worktree.Path,
+                    FastForwardOnly: _fastForwardOnly,
+                    RemoveWorktree: _removeWorktree));
+
+            _mergeResult = result;
+            if (!result.Ok)
+            {
+                return;
+            }
+
+            var note = $"Merged {Task.Worktree.Branch} into {result.TargetBranch} via Cyberdyne UI"
+                + (result.WorktreeRemoved ? " (worktree removed)" : "");
+            await TaskLeases.CompleteTaskAsync(
+                WorkspaceKey,
+                Task.TaskId,
+                "ui-merger",
+                result.MergeCommit,
+                note);
+
+            Navigation.NavigateTo(WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, Task.TaskId), forceLoad: true);
+        }
+        finally
+        {
+            _merging = false;
+        }
+    }
 }

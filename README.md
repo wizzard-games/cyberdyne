@@ -27,6 +27,7 @@ Cyberdyne exposes read-only git inspection over both MCP and the Blazor UI:
 - **MCP tools:** `git_status` (live worktrees, dirty/ahead-behind state, bound tasks, drift/orphan flags, refs) and `git_diff` (diff any commits, branches, tags, linked worktrees, or Tasks with glob `pathFilter` and a shareable `uiUrl`).
 - **Shareable Diff UI:** `/workspaces/<key>/diff` supports `?base=&head=&commit=&worktree=&staged=1&mergeBase=1&path=&taskId=`, plus inline line/file review comments (**Copy Review Prompt** or **Request Changes on Task**).
 - **Agent CODEOWNERS:** Add `paths:` (and optional `agent_prompt:` / `review:`) to any Knowledge doc's YAML frontmatter to automatically match changed diff files and return tailored guidance over `git_diff` and in the diff UI.
+- **Guarded Local Merge (UI-only):** On an `approved` Task with a bound branch, click **Merge & Complete** in the UI to merge cleanly into the main checkout (optionally removing the clean linked worktree). Refuses dirty trees or conflicts without modifying files, returning a copyable prompt for your Harness.
 
 ## Development
 

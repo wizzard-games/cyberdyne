@@ -250,6 +250,87 @@ public sealed class GitRepoInspectorTests
         Assert.Contains("Rename c to something descriptive.", feedback, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task GitLocalMerger_MergesCleanBranchAndRemovesLinkedWorktree()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("base.txt", "v1\n");
+        repo.CommitAll("init");
+
+        var wtPath = Path.Combine(repo.ParentDir, "wt-clean-merge");
+        repo.RunGit("worktree", "add", wtPath, "-b", "feat/clean-merge");
+        File.WriteAllText(Path.Combine(wtPath, "feature.txt"), "hello feature\n");
+        RunGitIn(wtPath, "add", "-A");
+        RunGitIn(wtPath, "commit", "-m", "add feature");
+
+        var merger = new GitLocalMerger();
+        var result = await merger.MergeAsync(
+            repo.Root,
+            new GitLocalMergeRequest(SourceBranch: "feat/clean-merge", WorktreePath: wtPath, RemoveWorktree: true));
+
+        Assert.True(result.Ok, result.Error);
+        Assert.False(string.IsNullOrWhiteSpace(result.MergeCommit));
+        Assert.True(result.WorktreeRemoved);
+        Assert.True(File.Exists(Path.Combine(repo.Root, "feature.txt")));
+        Assert.False(Directory.Exists(wtPath));
+    }
+
+    [Fact]
+    public async Task GitLocalMerger_RefusesDirtyTargetAndConflictsWithoutMutatingTree()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("shared.txt", "line1\n");
+        repo.CommitAll("init");
+
+        var wtPath = Path.Combine(repo.ParentDir, "wt-conflict");
+        repo.RunGit("worktree", "add", wtPath, "-b", "feat/conflict");
+        File.WriteAllText(Path.Combine(wtPath, "shared.txt"), "from feature\n");
+        RunGitIn(wtPath, "add", "-A");
+        RunGitIn(wtPath, "commit", "-m", "feature edit");
+
+        // 1. Dirty target checkout -> refused with HarnessPrompt
+        repo.WriteFile("dirty.txt", "uncommitted\n");
+        var merger = new GitLocalMerger();
+        var dirtyRes = await merger.MergeAsync(repo.Root, new GitLocalMergeRequest("feat/conflict"));
+        Assert.False(dirtyRes.Ok);
+        Assert.Contains("uncommitted changes", dirtyRes.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrWhiteSpace(dirtyRes.HarnessPrompt));
+
+        // Clean dirty file and create a conflicting commit on main
+        File.Delete(Path.Combine(repo.Root, "dirty.txt"));
+        repo.WriteFile("shared.txt", "from main\n");
+        var mainShaBefore = repo.CommitAll("main edit");
+
+        // 2. Conflict -> refused by merge-tree dry-run, working tree untouched
+        var conflictRes = await merger.MergeAsync(repo.Root, new GitLocalMergeRequest("feat/conflict"));
+        Assert.False(conflictRes.Ok);
+        Assert.Contains("conflicts", conflictRes.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("rebase", conflictRes.HarnessPrompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(mainShaBefore, repo.RunGit("rev-parse", "HEAD").Trim());
+        Assert.Equal("", repo.RunGit("status", "--porcelain").Trim());
+    }
+
+    private static void RunGitIn(string dir, params string[] args)
+    {
+        using var p = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "git",
+                WorkingDirectory = dir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            }
+        };
+        foreach (var a in args) p.StartInfo.ArgumentList.Add(a);
+        p.Start();
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"git failed: {err}");
+    }
+
     private sealed class TempGitRepo : IDisposable
     {
         public string ParentDir { get; }
