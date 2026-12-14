@@ -4,6 +4,7 @@ using System.Text.Json;
 using Cyberdyne.Knowledge;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
+using ModelContextProtocol;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -13,6 +14,26 @@ namespace Cyberdyne.Mcp;
 [McpServerToolType]
 public sealed class TaskWorkflowTools
 {
+    /// <summary>
+    /// Passes a Task tool's refusal text to the client. The SDK hides the message of any exception
+    /// that is not an <see cref="McpException"/>, so a refused call said only "An error occurred".
+    /// The HTTP endpoints translate the same two exception types to a 400.
+    /// </summary>
+    public static McpRequestFilter<CallToolRequestParams, CallToolResult> CreateRefusalFilter() =>
+        next => async (request, cancellationToken) =>
+        {
+            try
+            {
+                return await next(request, cancellationToken);
+            }
+            catch (Exception exception) when (
+                exception is ArgumentException or InvalidOperationException
+                && request.Params?.Name?.StartsWith("task_", StringComparison.Ordinal) == true)
+            {
+                throw new McpException(exception.Message, exception);
+            }
+        };
+
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
     [Description("Creates a durable agent task in workflow.sqlite that can be claimed with a TTL lease and bound to a git worktree/branch.")]
     public static async Task<string> task_create(
