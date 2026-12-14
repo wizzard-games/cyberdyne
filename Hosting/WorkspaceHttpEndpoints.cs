@@ -138,7 +138,7 @@ public static class WorkspaceHttpEndpoints
             priority,
             string.IsNullOrWhiteSpace(requiredAgentKey) ? null : requiredAgentKey,
             string.IsNullOrWhiteSpace(requestedTaskId) ? null : requestedTaskId,
-            cancellationToken);
+            cancellationToken: cancellationToken);
         return TypedResults.Redirect(TasksTabUrl(workspaceKey, created.TaskId));
     }
 

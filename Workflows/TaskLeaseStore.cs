@@ -38,10 +38,12 @@ public sealed partial class TaskLeaseStore(
         int priority = 0,
         string? requiredAgentKey = null,
         string? requestedTaskId = null,
+        string? actorId = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
         title = TaskLeaseValidation.RequireText(title, "Title is required.");
+        actorId = TaskLeaseValidation.Clean(actorId);
         description = TaskLeaseValidation.Clean(description) ?? "";
         requiredAgentKey = TaskLeaseValidation.NormalizeOptionalAgentKey(requiredAgentKey);
 
@@ -88,7 +90,7 @@ public sealed partial class TaskLeaseStore(
             workspaceKey,
             taskId,
             "task_create",
-            actorId: null,
+            actorId,
             agentKey: requiredAgentKey,
             TaskLeaseStates.Open,
             TaskLeaseStates.Open,
