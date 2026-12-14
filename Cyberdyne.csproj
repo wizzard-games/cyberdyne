@@ -41,7 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Markdig" Version="1.1.3" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="ModelContextProtocol.Extensions.Tasks" Version="2.4.1" />
