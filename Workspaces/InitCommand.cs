@@ -57,6 +57,7 @@ public static class InitCommand
         }
 
         EnsureBootstrapPointers(projectDirectory, options, written, messages);
+        RemoveLegacyKnowledgeSkill(projectDirectory, messages);
 
         var mcpResult = await new McpConfigInstaller(store).InstallAsync(
             options.Type,
@@ -218,6 +219,73 @@ public static class InitCommand
         File.WriteAllText(path, content);
         written.Add(path);
     }
+
+    /// <summary>
+    /// Init used to write <c>.claude/skills/cyberdyne-knowledge/SKILL.md</c>. A kb mounted at the repo root
+    /// serves that file as a second entry skill, so delete it, but only when it is the exact generated text.
+    /// </summary>
+    private static void RemoveLegacyKnowledgeSkill(string projectDirectory, List<string> messages)
+    {
+        var directory = Path.Combine(projectDirectory, ".claude", "skills", "cyberdyne-knowledge");
+        var path = Path.Combine(directory, "SKILL.md");
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        // The old text embeds the workspace name, so read it back from the "# {name} knowledge" heading.
+        var content = File.ReadAllText(path).ReplaceLineEndings("\n");
+        var lines = content.Split('\n');
+        var heading = lines.Length > 4 ? lines[4] : string.Empty;
+        var isGenerated = heading.Length > "#  knowledge".Length
+            && heading.StartsWith("# ", StringComparison.Ordinal)
+            && heading.EndsWith(" knowledge", StringComparison.Ordinal)
+            && string.Equals(content, LegacyKnowledgeSkill(heading[2..^" knowledge".Length]), StringComparison.Ordinal);
+        if (!isGenerated)
+        {
+            messages.Add($"{path} differs from what an old init wrote, so it was kept. It shows as a second entry skill; delete it if you no longer need it.");
+            return;
+        }
+
+        // Best effort: a locked or read-only file must not stop the rest of init.
+        try
+        {
+            File.Delete(path);
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add($"Could not remove {path}: {exception.Message}");
+            return;
+        }
+
+        messages.Add($"Removed {path}; the entry skill is now served over MCP.");
+    }
+
+    /// <summary>The text the old init wrote, from <c>WorkspaceSkill.Markdown</c> before commit 822ccce.</summary>
+    private static string LegacyKnowledgeSkill(string name) =>
+        string.Join("\n", new[]
+        {
+            "---",
+            "name: cyberdyne-knowledge",
+            $"description: Project knowledge, conventions, prior decisions, and architecture for {name}, served by the cyberdyne MCP server. Use when you need durable context about this repository before reading source files.",
+            "---",
+            $"# {name} knowledge",
+            "",
+            "This repository keeps its durable knowledge in a Cyberdyne workspace, served over the `cyberdyne` MCP server.",
+            "",
+            "## How to use",
+            "",
+            "1. Call `workspace_index` on the `cyberdyne` MCP server first. It returns a compact map: the active plan, the knowledge index, recent sessions, and the `cyberdyne://` resources available.",
+            "2. Read only the `cyberdyne://` resources relevant to your task. Do not load broad repo context up front.",
+            "3. File durable findings back as OKF concepts so the next session starts better-informed.",
+            "",
+            "If the `cyberdyne` MCP server is not connected, ask the user to start the Cyberdyne app or run `cyberdyne init`; do not fall back to reading the whole repository.",
+            ""
+        });
 
     private static string AgentsBootstrap(string name) =>
         string.Join("\n", new[]

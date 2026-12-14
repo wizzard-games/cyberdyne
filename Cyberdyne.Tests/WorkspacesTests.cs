@@ -226,6 +226,52 @@ public sealed class WorkspacesTests
     }
 
     [Fact]
+    public async Task InitCommand_RemovesUnchangedLegacySkillAndKeepsEditedOne()
+    {
+        using var temp = TestDataRoot.Create();
+        var projectDir = Path.Combine(temp.Root, "repo");
+        var store = temp.CreateStore();
+        var options = InitOptions.FromArguments(["init", "--workspace-key", "demo-repo", "--skills-lib", "none"], projectDir);
+        var skillDir = Path.Combine(projectDir, ".claude", "skills", "cyberdyne-knowledge");
+        var skillPath = Path.Combine(skillDir, "SKILL.md");
+
+        // The exact text the old init wrote (WorkspaceSkill.Markdown before 822ccce), with CRLF as a git checkout may leave it.
+        var legacy = string.Join("\r\n", new[]
+        {
+            "---",
+            "name: cyberdyne-knowledge",
+            "description: Project knowledge, conventions, prior decisions, and architecture for Old Name, served by the cyberdyne MCP server. Use when you need durable context about this repository before reading source files.",
+            "---",
+            "# Old Name knowledge",
+            "",
+            "This repository keeps its durable knowledge in a Cyberdyne workspace, served over the `cyberdyne` MCP server.",
+            "",
+            "## How to use",
+            "",
+            "1. Call `workspace_index` on the `cyberdyne` MCP server first. It returns a compact map: the active plan, the knowledge index, recent sessions, and the `cyberdyne://` resources available.",
+            "2. Read only the `cyberdyne://` resources relevant to your task. Do not load broad repo context up front.",
+            "3. File durable findings back as OKF concepts so the next session starts better-informed.",
+            "",
+            "If the `cyberdyne` MCP server is not connected, ask the user to start the Cyberdyne app or run `cyberdyne init`; do not fall back to reading the whole repository.",
+            ""
+        });
+
+        // Unchanged: init deletes the file and its empty folder.
+        Directory.CreateDirectory(skillDir);
+        await File.WriteAllTextAsync(skillPath, legacy);
+        await InitCommand.RunAsync(projectDir, options, store);
+        Assert.False(File.Exists(skillPath));
+        Assert.False(Directory.Exists(skillDir));
+
+        // Edited: init keeps it.
+        var edited = legacy.Replace("Do not load broad", "Never load broad", StringComparison.Ordinal);
+        Directory.CreateDirectory(skillDir);
+        await File.WriteAllTextAsync(skillPath, edited);
+        await InitCommand.RunAsync(projectDir, options, store);
+        Assert.Equal(edited, await File.ReadAllTextAsync(skillPath));
+    }
+
+    [Fact]
     public async Task InitCommand_MountsDefaultSkillsLibrary()
     {
         using var temp = TestDataRoot.Create();
