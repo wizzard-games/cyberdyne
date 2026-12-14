@@ -837,8 +837,7 @@ public sealed partial class KnowledgeMarkdownParser
                 $"Idea stage '{stage}' is not one of: {string.Join(", ", IdeaStages.All)}.",
                 root,
                 relativePath,
-                "idea",
-                "See wiki/specs/loops.md for the stages."));
+                "idea"));
         }
     }
 
