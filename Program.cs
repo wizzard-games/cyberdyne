@@ -72,6 +72,7 @@ static async Task RunWebAsync(
     builder.Services.AddSingleton<WorkspaceStore>();
     builder.Services.AddSingleton<WorkspaceRollupService>();
     builder.Services.AddSingleton<KnowledgeIndexService>();
+    builder.Services.AddSingleton<KnowledgePathRuleService>();
     builder.Services.AddSingleton<KnowledgeMutationService>();
     builder.Services.AddSingleton<IdeaService>();
     builder.Services.AddSingleton<KnowledgeSuggestionStore>();

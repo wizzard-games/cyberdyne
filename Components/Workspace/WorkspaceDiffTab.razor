@@ -1,8 +1,10 @@
+@using Cyberdyne.Knowledge
 @using Cyberdyne.Mcp
 @using Cyberdyne.Storage
 @using Cyberdyne.Workflows
 @using Microsoft.AspNetCore.WebUtilities
 @inject GitRepoInspector GitInspector
+@inject KnowledgePathRuleService PathRules
 @inject TaskLeaseStore TaskLeases
 @inject NavigationManager Navigation
 
@@ -10,7 +12,7 @@
     <div>
         <p class="eyebrow">Read-Only Git Inspector</p>
         <h1>Git Diff &amp; Worktrees</h1>
-        <p>Compare any commits, branches, tags, or linked worktrees with path/glob filtering. Every view is URL-addressable.</p>
+        <p>Compare any commits, branches, tags, or linked worktrees with path/glob filtering, Knowledge rules, and inline review comments.</p>
     </div>
     <div class="diff-share-row">
         <code id="diff-share-url" class="diff-share-code">@Navigation.Uri</code>
@@ -162,6 +164,84 @@
     </datalist>
 </form>
 
+@if (_matchedRules.Count > 0)
+{
+    <section class="diff-rules-strip" aria-label="Matched Knowledge path rules">
+        <div class="diff-strip-label">Matched Knowledge Rules / Agent CODEOWNERS (@_matchedRules.Count)</div>
+        <div class="diff-rules-list">
+            @foreach (var rule in _matchedRules)
+            {
+                var patternFilter = string.Join(", ", rule.Patterns);
+                <div class="diff-rule-card">
+                    <div class="diff-rule-top">
+                        <a class="diff-rule-title" href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, rule.DocumentId)">@rule.Title</a>
+                        <span class="badge">@rule.MatchedFiles.Count file@(WorkspaceUiFormatting.Plural(rule.MatchedFiles.Count))</span>
+                        @if (!string.IsNullOrWhiteSpace(rule.ReviewPolicy))
+                        {
+                            <span class="status-pill @(string.Equals(rule.ReviewPolicy, "human", StringComparison.OrdinalIgnoreCase) ? "warn" : "ok")">
+                                review: @rule.ReviewPolicy
+                            </span>
+                        }
+                        <button type="button" class="secondary-button btn-sm" @onclick="@(() => ApplyQuickFilter(patternFilter))">
+                            Filter files
+                        </button>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(rule.AgentPrompt))
+                    {
+                        <p class="diff-rule-prompt">@rule.AgentPrompt</p>
+                    }
+                    <div class="diff-rule-patterns">
+                        @foreach (var pattern in rule.Patterns)
+                        {
+                            <code>@pattern</code>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@if (_comments.Count > 0 || !string.IsNullOrWhiteSpace(_reviewStatusMessage))
+{
+    var formattedFeedback = FormattedReviewFeedback;
+    <section class="diff-review-tray" aria-label="Inline review comments">
+        <div class="diff-review-tray-top">
+            <div class="diff-review-tray-title">
+                <strong>Review Comments</strong>
+                <span class="badge agent">@_comments.Count</span>
+                @if (!string.IsNullOrWhiteSpace(_reviewStatusMessage))
+                {
+                    <span class="status-pill @(_reviewStatusError ? "danger" : "ok")">@_reviewStatusMessage</span>
+                }
+            </div>
+            <div class="diff-review-tray-actions">
+                @if (_comments.Count > 0)
+                {
+                    <button type="button" class="secondary-button btn-sm" data-copy-target="diff-review-prompt-text">Copy Review Prompt</button>
+                    @if (ReviewableTasks.Count > 0)
+                    {
+                        <select class="diff-task-select" @bind="_selectedReviewTaskId" aria-label="Target task awaiting review">
+                            @foreach (var task in ReviewableTasks)
+                            {
+                                <option value="@task.TaskId">@task.TaskId — @task.Title</option>
+                            }
+                        </select>
+                        <button type="button" class="button btn-sm" disabled="@_submittingReview" @onclick="SubmitChangesRequestedAsync">
+                            @(_submittingReview ? "Sending..." : "Request Changes on Task")
+                        </button>
+                    }
+                    <button type="button" class="ghost-button btn-sm" @onclick="ClearAllComments">Clear all</button>
+                }
+            </div>
+        </div>
+        @if (_comments.Count > 0)
+        {
+            <pre id="diff-review-prompt-text" class="diff-review-preview">@formattedFeedback</pre>
+        }
+    </section>
+}
+
 @if (_loading)
 {
     <div class="panel"><p class="muted">Inspecting git repository...</p></div>
@@ -216,9 +296,14 @@ else
                 @foreach (var file in _diff.Files)
                 {
                     var isSelected = string.Equals(_selectedFile, file.Path, StringComparison.Ordinal);
+                    var commentCount = _comments.Count(c => string.Equals(c.FilePath, file.Path, StringComparison.Ordinal));
                     <button type="button" class="diff-file-item @(isSelected ? "selected" : "")" @onclick="@(() => _selectedFile = file.Path)">
                         <span class="diff-status-badge status-@file.Status">@StatusChar(file.Status)</span>
                         <span class="diff-file-name" title="@file.Path">@file.Path</span>
+                        @if (commentCount > 0)
+                        {
+                            <span class="badge agent" title="@commentCount inline comment(s)">@commentCount</span>
+                        }
                         <span class="diff-file-counts">
                             @if (file.IsBinary)
                             {
@@ -237,6 +322,11 @@ else
             <div class="diff-patches">
                 @foreach (var file in VisibleFiles)
                 {
+                    var fileRules = _matchedRules.Where(r => r.MatchedFiles.Contains(file.Path, StringComparer.OrdinalIgnoreCase)).ToArray();
+                    var parsedLines = DiffReviewFormatter.ParseLines(file.Patch);
+                    var fileLevelComments = _comments.Where(c => string.Equals(c.FilePath, file.Path, StringComparison.Ordinal) && c.LineNumber is null).ToArray();
+                    var isComposingFile = _composerFile == file.Path && _composerLineIndex == -1;
+
                     <article class="diff-patch-card">
                         <header class="diff-patch-header">
                             <div class="diff-patch-title">
@@ -246,8 +336,13 @@ else
                                 {
                                     <span class="muted">&larr; <code>@file.OldPath</code></span>
                                 }
+                                @foreach (var rule in fileRules)
+                                {
+                                    <a class="badge" href="@WorkspaceUiFormatting.DocumentUrlFor(Workspace.Key, rule.DocumentId)" title="@rule.AgentPrompt">@rule.Title</a>
+                                }
                             </div>
                             <div class="diff-file-counts">
+                                <button type="button" class="ghost-button btn-sm" @onclick="@(() => OpenComposer(file.Path, -1, null, null))">+ Comment</button>
                                 @if (file.IsBinary)
                                 {
                                     <span class="muted">binary</span>
@@ -260,17 +355,70 @@ else
                             </div>
                         </header>
 
-                        @if (string.IsNullOrEmpty(file.Patch))
+                        @if (isComposingFile)
+                        {
+                            <div class="diff-inline-composer">
+                                <textarea rows="2" placeholder="Comment on @file.Path..." @bind="_composerBody"></textarea>
+                                <div class="diff-inline-composer-actions">
+                                    <button type="button" class="button btn-sm" @onclick="SaveComment">Add comment</button>
+                                    <button type="button" class="ghost-button btn-sm" @onclick="CancelComposer">Cancel</button>
+                                </div>
+                            </div>
+                        }
+
+                        @foreach (var comment in fileLevelComments)
+                        {
+                            <div class="diff-inline-comment">
+                                <span><strong>@file.Path</strong>: @comment.Body</span>
+                                <button type="button" class="ghost-button btn-sm" @onclick="@(() => RemoveComment(comment.Id))">×</button>
+                            </div>
+                        }
+
+                        @if (parsedLines.Count == 0)
                         {
                             <div class="diff-patch-empty">No textual diff content.</div>
                         }
                         else
                         {
                             <div class="diff-code" role="region" aria-label="Patch for @file.Path">
-                                @foreach (var line in file.Patch.Split('\n'))
+                                @foreach (var line in parsedLines)
                                 {
-                                    var clean = line.TrimEnd('\r');
-                                    <div class="diff-line @ClassifyLine(clean)">@clean</div>
+                                    var effectiveLineNum = line.NewLine ?? line.OldLine;
+                                    var canComment = line.Kind is "diff-add" or "diff-del" or "diff-ctx";
+                                    var isComposingHere = _composerFile == file.Path && _composerLineIndex == line.Index;
+                                    var lineComments = effectiveLineNum.HasValue
+                                        ? _comments.Where(c => string.Equals(c.FilePath, file.Path, StringComparison.Ordinal) && c.LineNumber == effectiveLineNum).ToArray()
+                                        : [];
+
+                                    <div class="diff-line @line.Kind">
+                                        <span class="diff-gutter">
+                                            @if (canComment)
+                                            {
+                                                <button type="button" class="diff-comment-trigger" title="Add inline comment" @onclick="@(() => OpenComposer(file.Path, line.Index, effectiveLineNum, line.Text))">+</button>
+                                            }
+                                            <span class="diff-ln">@(line.NewLine?.ToString() ?? line.OldLine?.ToString() ?? "")</span>
+                                        </span>
+                                        <span class="diff-line-text">@line.Text</span>
+                                    </div>
+
+                                    @if (isComposingHere)
+                                    {
+                                        <div class="diff-inline-composer">
+                                            <textarea rows="2" placeholder="Comment on @file.Path:@(effectiveLineNum?.ToString() ?? "?")..." @bind="_composerBody"></textarea>
+                                            <div class="diff-inline-composer-actions">
+                                                <button type="button" class="button btn-sm" @onclick="SaveComment">Add comment</button>
+                                                <button type="button" class="ghost-button btn-sm" @onclick="CancelComposer">Cancel</button>
+                                            </div>
+                                        </div>
+                                    }
+
+                                    @foreach (var comment in lineComments)
+                                    {
+                                        <div class="diff-inline-comment">
+                                            <span><strong>@file.Path:@comment.LineNumber</strong>: @comment.Body</span>
+                                            <button type="button" class="ghost-button btn-sm" @onclick="@(() => RemoveComment(comment.Id))">×</button>
+                                        </div>
+                                    }
                                 }
                             </div>
                         }
@@ -287,6 +435,7 @@ else
 
     private GitRepoOverview? _overview;
     private GitDiffResult? _diff;
+    private IReadOnlyList<MatchedKnowledgePathRule> _matchedRules = [];
     private bool _loading = true;
 
     private string? _baseRef;
@@ -300,9 +449,24 @@ else
     private bool _mergeBase;
     private string? _loadedUri;
 
+    // Inline review comment state
+    private readonly List<InlineReviewComment> _comments = [];
+    private string? _composerFile;
+    private int _composerLineIndex = -2;
+    private int? _composerLineNumber;
+    private string? _composerSnippet;
+    private string _composerBody = "";
+    private string? _selectedReviewTaskId;
+    private bool _submittingReview;
+    private string? _reviewStatusMessage;
+    private bool _reviewStatusError;
+
     private string? MainBranchName =>
         _overview?.Worktrees.FirstOrDefault(w => w.IsMain)?.Branch
         ?? _overview?.Branches.FirstOrDefault(b => b.Name is "main" or "master")?.Name;
+
+    private IReadOnlyList<AgentTask> ReviewableTasks =>
+        Tasks.Where(t => t.State == TaskLeaseStates.AwaitingReview).ToArray();
 
     private IEnumerable<GitDiffFile> VisibleFiles =>
         _diff is null
@@ -310,6 +474,16 @@ else
             : string.IsNullOrWhiteSpace(_selectedFile)
                 ? _diff.Files
                 : _diff.Files.Where(f => string.Equals(f.Path, _selectedFile, StringComparison.Ordinal));
+
+    private string DiffLabel =>
+        !string.IsNullOrWhiteSpace(_commit)
+            ? _commit
+            : !string.IsNullOrWhiteSpace(_baseRef) || !string.IsNullOrWhiteSpace(_headRef)
+                ? $"{_baseRef ?? "HEAD"}{(_mergeBase ? "..." : "..")}{_headRef ?? "WORKING_TREE"}"
+                : _stagedOnly ? "staged" : "working tree";
+
+    private string FormattedReviewFeedback =>
+        DiffReviewFormatter.FormatReviewFeedback(_comments, DiffLabel, _matchedRules);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -345,9 +519,14 @@ else
             }
         }
 
+        _selectedReviewTaskId = !string.IsNullOrWhiteSpace(_taskId) && ReviewableTasks.Any(t => t.TaskId == _taskId)
+            ? _taskId
+            : ReviewableTasks.FirstOrDefault()?.TaskId;
+
         if (string.IsNullOrWhiteSpace(Workspace.RootPath))
         {
             _overview = null;
+            _matchedRules = [];
             _diff = new GitDiffResult(false, "Workspace has no root path configured.", "", "error", _baseRef, _headRef, _worktreePath, _pathFilter, 0, 0, 0, false, []);
             _loading = false;
             return;
@@ -367,6 +546,10 @@ else
                 IncludePatch: true,
                 MaxPatchBytes: 400_000));
 
+        _matchedRules = _diff.Ok && _diff.Files.Count > 0
+            ? await PathRules.MatchFilesAsync(Workspace, _diff.Files.Select(f => f.Path))
+            : [];
+
         _loading = false;
     }
 
@@ -380,7 +563,8 @@ else
             worktreePath: _worktreePath,
             stagedOnly: _stagedOnly,
             mergeBase: _mergeBase,
-            pathFilter: _pathFilter);
+            pathFilter: _pathFilter,
+            taskId: _taskId);
         Navigation.NavigateTo(url);
     }
 
@@ -394,6 +578,85 @@ else
     {
         _worktreePath = null;
         ApplyControls();
+    }
+
+    private void OpenComposer(string filePath, int lineIndex, int? lineNumber, string? snippet)
+    {
+        _composerFile = filePath;
+        _composerLineIndex = lineIndex;
+        _composerLineNumber = lineNumber;
+        _composerSnippet = snippet;
+        _composerBody = "";
+        _reviewStatusMessage = null;
+    }
+
+    private void CancelComposer()
+    {
+        _composerFile = null;
+        _composerLineIndex = -2;
+        _composerLineNumber = null;
+        _composerSnippet = null;
+        _composerBody = "";
+    }
+
+    private void SaveComment()
+    {
+        if (string.IsNullOrWhiteSpace(_composerFile) || string.IsNullOrWhiteSpace(_composerBody))
+        {
+            return;
+        }
+
+        _comments.Add(new InlineReviewComment(
+            Guid.NewGuid().ToString("N")[..8],
+            _composerFile,
+            _composerLineNumber,
+            _composerSnippet,
+            _composerBody.Trim()));
+        CancelComposer();
+    }
+
+    private void RemoveComment(string id)
+    {
+        _comments.RemoveAll(c => c.Id == id);
+    }
+
+    private void ClearAllComments()
+    {
+        _comments.Clear();
+        _reviewStatusMessage = null;
+    }
+
+    private async Task SubmitChangesRequestedAsync()
+    {
+        if (_comments.Count == 0 || string.IsNullOrWhiteSpace(_selectedReviewTaskId))
+        {
+            return;
+        }
+
+        _submittingReview = true;
+        _reviewStatusMessage = null;
+        _reviewStatusError = false;
+        try
+        {
+            var feedback = FormattedReviewFeedback;
+            await TaskLeases.ReviewTaskAsync(
+                Workspace.Key,
+                _selectedReviewTaskId,
+                "ui-reviewer",
+                accept: false,
+                noteOrFeedback: feedback);
+            _comments.Clear();
+            _reviewStatusMessage = $"Sent changes_requested to {_selectedReviewTaskId}.";
+        }
+        catch (Exception ex)
+        {
+            _reviewStatusError = true;
+            _reviewStatusMessage = ex.Message;
+        }
+        finally
+        {
+            _submittingReview = false;
+        }
     }
 
     private static string? ReadQuery(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query, string key) =>
@@ -417,17 +680,4 @@ else
         "untracked" => "?",
         _ => "M"
     };
-
-    private static string ClassifyLine(string line)
-    {
-        if (line.StartsWith("+++ ", StringComparison.Ordinal) || line.StartsWith("--- ", StringComparison.Ordinal) || line.StartsWith("diff --git ", StringComparison.Ordinal) || line.StartsWith("index ", StringComparison.Ordinal))
-            return "diff-meta";
-        if (line.StartsWith("@@", StringComparison.Ordinal))
-            return "diff-hunk";
-        if (line.StartsWith('+'))
-            return "diff-add";
-        if (line.StartsWith('-'))
-            return "diff-del";
-        return "diff-ctx";
-    }
 }

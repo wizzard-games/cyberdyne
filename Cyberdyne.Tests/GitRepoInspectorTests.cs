@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Cyberdyne.Components.Workspace;
 using Cyberdyne.Hosting;
+using Cyberdyne.Knowledge;
 using Cyberdyne.Mcp;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
@@ -125,6 +127,7 @@ public sealed class GitRepoInspectorTests
         var store = temp.CreateStore();
         await store.CreateWorkspaceAsync("Git Demo", "git-demo", repo.Root);
         var taskStore = temp.CreateTaskLeaseStore();
+        var pathRules = new KnowledgePathRuleService(temp.CreateKnowledgeIndex());
         var inspector = new GitRepoInspector();
         var endpoints = new CyberdyneEndpointOptions("http://localhost:9003");
         var ctx = TestHttpContext.ContextFor("git-demo");
@@ -141,6 +144,7 @@ public sealed class GitRepoInspectorTests
             store,
             inspector,
             taskStore,
+            pathRules,
             endpoints,
             ctx,
             CancellationToken.None,
@@ -158,6 +162,92 @@ public sealed class GitRepoInspectorTests
             Assert.Equal(sha2, query["head"].ToString());
             Assert.Equal("src/*.cs", query["path"].ToString());
         }
+    }
+
+    [Fact]
+    public async Task GitDiff_MatchesKnowledgePathRules_AgentCodeowners()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("wwwroot/app.css", ":root { --accent: #f43f5e; }\n");
+        repo.WriteFile("src/service.cs", "class S {}\n");
+        var sha1 = repo.CommitAll("init");
+
+        repo.WriteFile("wwwroot/app.css", ":root { --accent: #ff0000; }\n");
+        var sha2 = repo.CommitAll("touch css");
+
+        using var temp = TestDataRoot.Create();
+        var kbDir = Path.Combine(repo.Root, ".cyberdyne", "kb", "wiki");
+        Directory.CreateDirectory(kbDir);
+        File.WriteAllText(Path.Combine(kbDir, "css-rules.md"),
+            """
+            ---
+            type: wiki
+            title: CSS Guidelines
+            paths:
+              - "**/*.css"
+              - "wwwroot/**"
+            agent_prompt: Use CSS tokens from wwwroot/app.css and never raw hex colors.
+            review: human
+            ---
+            # CSS Guidelines
+            """);
+
+        var store = temp.CreateStore();
+        await store.CreateWorkspaceAsync("Rules Demo", "rules-demo", repo.Root);
+        var taskStore = temp.CreateTaskLeaseStore();
+        var pathRules = new KnowledgePathRuleService(temp.CreateKnowledgeIndex());
+        var inspector = new GitRepoInspector();
+        var endpoints = new CyberdyneEndpointOptions("http://localhost:9003");
+        var ctx = TestHttpContext.ContextFor("rules-demo");
+
+        var diffJson = await GitTools.git_diff(
+            store,
+            inspector,
+            taskStore,
+            pathRules,
+            endpoints,
+            ctx,
+            CancellationToken.None,
+            baseRef: sha1,
+            headRef: sha2);
+
+        using var doc = JsonDocument.Parse(diffJson);
+        Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+        var matched = doc.RootElement.GetProperty("matchedRules").EnumerateArray().ToArray();
+        Assert.Single(matched);
+        Assert.Equal("CSS Guidelines", matched[0].GetProperty("title").GetString());
+        Assert.Equal("human", matched[0].GetProperty("reviewPolicy").GetString());
+        Assert.Contains("never raw hex colors", matched[0].GetProperty("agentPrompt").GetString(), StringComparison.Ordinal);
+        Assert.Contains("wwwroot/app.css", matched[0].GetProperty("matchedFiles").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public void DiffReviewFormatter_ParsesLineNumbersAndFormatsFeedback()
+    {
+        const string patch = """
+            diff --git a/src/app.cs b/src/app.cs
+            --- a/src/app.cs
+            +++ b/src/app.cs
+            @@ -10,3 +10,4 @@
+             var a = 1;
+            -var b = 2;
+            +var b = 3;
+            +var c = 4;
+            """;
+
+        var lines = DiffReviewFormatter.ParseLines(patch);
+        var added = lines.Where(l => l.Kind == "diff-add").ToArray();
+        Assert.Equal(2, added.Length);
+        Assert.Equal(11, added[0].NewLine);
+        Assert.Equal(12, added[1].NewLine);
+
+        var feedback = DiffReviewFormatter.FormatReviewFeedback(
+            [new InlineReviewComment("1", "src/app.cs", 12, "+var c = 4;", "Rename c to something descriptive.")],
+            "main..feat/demo");
+
+        Assert.Contains("## Diff Review Comments (main..feat/demo)", feedback, StringComparison.Ordinal);
+        Assert.Contains("`src/app.cs:12`", feedback, StringComparison.Ordinal);
+        Assert.Contains("Rename c to something descriptive.", feedback, StringComparison.Ordinal);
     }
 
     private sealed class TempGitRepo : IDisposable

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Cyberdyne.Hosting;
+using Cyberdyne.Knowledge;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
 using Microsoft.AspNetCore.WebUtilities;
@@ -91,11 +92,12 @@ public sealed class GitTools
     }
 
     [McpServerTool(ReadOnly = true)]
-    [Description("Read-only git diff for any commits, branches, tags, worktree working tree, staged changes, or bound Cyberdyne task. Supports path/glob filtering and returns a shareable Cyberdyne diff UI URL.")]
+    [Description("Read-only git diff for any commits, branches, tags, worktree working tree, staged changes, or bound Cyberdyne task. Supports path/glob filtering, matches changed files against Knowledge path rules (Agent CODEOWNERS), and returns a shareable Cyberdyne diff UI URL.")]
     public static async Task<string> git_diff(
         WorkspaceStore store,
         GitRepoInspector inspector,
         TaskLeaseStore taskLeases,
+        KnowledgePathRuleService pathRules,
         CyberdyneEndpointOptions endpointOptions,
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
@@ -164,6 +166,10 @@ public sealed class GitTools
             pathFilter: pathFilter,
             taskId: taskId);
 
+        var matchedRules = result.Ok && result.Files.Count > 0
+            ? await pathRules.MatchFilesAsync(workspace, result.Files.Select(f => f.Path), cancellationToken)
+            : [];
+
         return JsonSerializer.Serialize(new
         {
             result.Ok,
@@ -179,6 +185,7 @@ public sealed class GitTools
             result.TotalAdditions,
             result.TotalDeletions,
             result.Truncated,
+            matchedRules,
             files = result.Files
         }, CyberdyneJson.Compact);
     }
