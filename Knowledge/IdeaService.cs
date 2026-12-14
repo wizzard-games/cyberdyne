@@ -21,7 +21,7 @@ public sealed record IdeaWriteResult(bool Applied, string? RelativePath = null, 
 
 /// <summary>
 /// Lists, captures and moves Ideas: <c>type: idea</c> docs under <c>ideas/</c> in the workspace's own
-/// read-write library. See <c>wiki/specs/idea-flow.md</c>.
+/// read-write library. See <c>wiki/specs/loops.md</c>.
 /// </summary>
 public sealed class IdeaService(KnowledgeIndexService index, KnowledgeMutationService mutations)
 {

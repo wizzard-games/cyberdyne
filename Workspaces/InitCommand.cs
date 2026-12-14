@@ -203,7 +203,6 @@ public static class InitCommand
         if (wantsClaude)
         {
             EnsureBootstrapFile(Path.Combine(projectDirectory, "CLAUDE.md"), ClaudeBootstrap(options.Name, wantsAgents), written, messages);
-            EnsureBootstrapFile(Path.Combine(projectDirectory, WorkspaceSkill.RelativePath), WorkspaceSkill.Markdown(options.Name), written, messages);
         }
     }
 

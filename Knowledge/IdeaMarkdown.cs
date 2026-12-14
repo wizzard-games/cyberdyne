@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Cyberdyne.Knowledge;
 
-/// <summary>The stages of a <c>type: idea</c> doc. See <c>wiki/specs/idea-flow.md</c>.</summary>
+/// <summary>The stages of a <c>type: idea</c> doc. See <c>wiki/specs/loops.md</c>.</summary>
 public static class IdeaStages
 {
     public const string Raw = "raw";

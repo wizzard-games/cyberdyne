@@ -216,9 +216,8 @@ public sealed class WorkspacesTests
                 (diagnostic.Code == "OKF_FRONTMATTER_MISSING" || diagnostic.Code == "OKF_TYPE_MISSING")
                 && (diagnostic.RelativePath == "AGENTS.md" || diagnostic.RelativePath == "CLAUDE.md"));
 
-        var skillPath = Path.Combine(projectDir, ".claude", "skills", "cyberdyne-knowledge", "SKILL.md");
-        Assert.True(File.Exists(skillPath));
-        Assert.Contains(result.Documents, document => document.Kind == "skill");
+        // The entry skill is served over MCP from the kb, so init writes no skill file.
+        Assert.False(Directory.Exists(Path.Combine(projectDir, ".claude", "skills")));
 
         // Idempotent: an existing bootstrap file is left untouched.
         await File.WriteAllTextAsync(agentsPath, "custom agents");
@@ -297,18 +296,6 @@ public sealed class WorkspacesTests
         Assert.Equal(2, profile.Resources.Count);
         Assert.Contains("workspace_index", WorkspaceOnboardingProfile.ServerInstructions, StringComparison.Ordinal);
         Assert.Contains("Body guidance.", profile.ToAgentContext(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void WorkspaceSkill_ManifestIsCanonical()
-    {
-        var markdown = WorkspaceSkill.Markdown("Demo Project");
-        var frontMatter = FrontMatter.Parse(markdown, out _);
-
-        Assert.Equal("cyberdyne-knowledge", frontMatter.GetScalar("name"));
-        Assert.False(string.IsNullOrWhiteSpace(frontMatter.GetScalar("description")));
-        Assert.True(string.IsNullOrEmpty(frontMatter.GetScalar("type")));
-        Assert.Contains("workspace_index", markdown, StringComparison.Ordinal);
     }
 
     [Fact]
