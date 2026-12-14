@@ -51,6 +51,17 @@ try {
         Select-Object -Skip 2 |
         Remove-Item -Force -ErrorAction SilentlyContinue
 
+    # Pack copies the whole publish folder into the tool package, and publish does not remove files a
+    # previous build left there. A stale dll (for example an older SQLitePCLRaw) then ships next to a
+    # deps.json that names a newer one, and the installed tool fails at run time. Start from an empty folder.
+    Get-ChildItem -Path (Join-Path $repoRoot 'bin\Release') -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'publish' } |
+        Where-Object { Test-Path $_ } |
+        ForEach-Object {
+            Write-Host "==> Clearing $_..." -ForegroundColor Cyan
+            Remove-Item -Recurse -Force $_
+        }
+
     Write-Host "==> Packing WizzardGames.Cyberdyne ($version) to $feedDir..." -ForegroundColor Cyan
     dotnet pack Cyberdyne.csproj -c Release -o $feedDir -p:Version=$version
     if ($LASTEXITCODE -ne 0) {
