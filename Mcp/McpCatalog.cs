@@ -33,7 +33,9 @@ public static class McpCatalog
         public const string KnowledgeIndex = "cyberdyne://knowledge/index";
         public const string KnowledgeTodo = "cyberdyne://knowledge/todo";
         public const string KnowledgeConceptBase = "cyberdyne://knowledge/concepts";
-        public const string KnowledgeConceptTemplate = "cyberdyne://knowledge/concepts/{libraryKey}/{conceptId}";
+        // {+conceptId} (RFC 6570 reserved expansion) also matches "/", so a doc reads by its plain kb path
+        // (wiki/dev-loop), the form skills link it by. The escaped form (wiki%2Fdev-loop) still works.
+        public const string KnowledgeConceptTemplate = "cyberdyne://knowledge/concepts/{libraryKey}/{+conceptId}";
         public const string KnowledgeDiagnostics = "cyberdyne://knowledge/diagnostics";
         public const string QueryViewTemplate = "cyberdyne://views/{viewName}";
 
