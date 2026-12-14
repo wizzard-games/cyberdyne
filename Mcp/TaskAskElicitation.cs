@@ -5,7 +5,7 @@ using ModelContextProtocol.Protocol;
 namespace Cyberdyne.Mcp;
 
 /// <summary>
-/// MRTR delivery for <c>task_ask</c> (SEP-2322; wiki/specs/orchestrated-task-workflow.md, "MRTR spike result").
+/// MRTR delivery for <c>task_ask</c> (SEP-2322; wiki/specs/loops.md, "Shared parts").
 /// Round 1 stores the Input Request first, so the Inbox always has it, then asks in the harness when the
 /// client can show a form. Round 2 records an accepted answer. A decline or cancel with no content can mean
 /// that nobody is at the session, so the request stays open in the Inbox.

@@ -567,7 +567,7 @@ input{width:100%}
 .signal .task-inspector{min-width:0;background:var(--panel);border-color:var(--line)}
 .signal .task-inspector form{padding:12px}
 .signal .task-inspector h2{overflow-wrap:anywhere}
-/* Ideas board (wiki/specs/idea-flow.md) */
+/* Ideas board (wiki/specs/loops.md) */
 .ideas .idea-lede{margin:-6px 0 14px;color:var(--sub);font-size:13px}
 .ideas .idea-capture{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;margin:4px 0 10px}
 .ideas .idea-capture input,.ideas .idea-capture textarea{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:11px 14px;font-size:15px}

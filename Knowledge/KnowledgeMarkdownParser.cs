@@ -838,7 +838,7 @@ public sealed partial class KnowledgeMarkdownParser
                 root,
                 relativePath,
                 "idea",
-                "See wiki/specs/idea-flow.md for the stages."));
+                "See wiki/specs/loops.md for the stages."));
         }
     }
 
