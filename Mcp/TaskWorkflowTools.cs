@@ -23,7 +23,8 @@ public sealed class TaskWorkflowTools
         CancellationToken cancellationToken,
         int priority = 0,
         string? requiredAgentKey = null,
-        string? taskId = null)
+        string? taskId = null,
+        [Description("Who creates the Task, recorded in its history: <harness>:<worktree folder>, such as claude-code:init-cleanup.")] string? actorId = null)
     {
         var task = await tasks.CreateTaskAsync(
             workspaceContext.GetWorkspaceKey(),
@@ -32,6 +33,7 @@ public sealed class TaskWorkflowTools
             priority,
             requiredAgentKey,
             taskId,
+            actorId,
             cancellationToken);
         return JsonSerializer.Serialize(task, CyberdyneJson.Indented);
     }

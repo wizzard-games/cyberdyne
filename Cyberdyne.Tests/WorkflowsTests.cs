@@ -20,8 +20,10 @@ public sealed class WorkflowsTests
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero));
         var store = temp.CreateTaskLeaseStore(clock);
 
-        var task1 = await store.CreateTaskAsync("cyberdyne", "Add OAuth", "Implement OAuth flow", priority: 10, requiredAgentKey: "implementer");
+        var task1 = await store.CreateTaskAsync("cyberdyne", "Add OAuth", "Implement OAuth flow", priority: 10, requiredAgentKey: "implementer", actorId: "claude-code:oauth");
         var task2 = await store.CreateTaskAsync("cyberdyne", "Add Logging", "Structured logs", priority: 5);
+        Assert.Equal("claude-code:oauth", Assert.Single(task1.Events, e => e.Action == "task_create").ActorId);
+        Assert.Null(Assert.Single(task2.Events, e => e.Action == "task_create").ActorId);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             store.ClaimTaskAsync("cyberdyne", task1.TaskId, "session-1", agentKey: "reviewer"));
