@@ -21,6 +21,7 @@ public sealed record GitWorktreeStatus(
     int Behind,
     string? Upstream)
 {
+    public bool TrackingKnown { get; init; }
     internal bool StatusAvailable { get; init; }
 }
 
@@ -149,6 +150,7 @@ public sealed class GitRepoInspector
             var isMain = i == 0 || string.Equals(NormalizePath(entry.Path), NormalizePath(repoRoot), StringComparison.OrdinalIgnoreCase);
 
             var available = false;
+            var trackingKnown = false;
             var staged = 0;
             var unstaged = 0;
             var untracked = 0;
@@ -162,6 +164,7 @@ public sealed class GitRepoInspector
                 if (status.Ok)
                 {
                     available = true;
+                    trackingKnown = status.StdOut.Contains("# branch.ab ", StringComparison.Ordinal);
                     (staged, unstaged, untracked, ahead, behind, upstream) = ParseStatusV2(status.StdOut);
                 }
             }
@@ -180,7 +183,7 @@ public sealed class GitRepoInspector
                 UntrackedCount: untracked,
                 Ahead: ahead,
                 Behind: behind,
-                Upstream: upstream) { StatusAvailable = available };
+                Upstream: upstream) { StatusAvailable = available, TrackingKnown = trackingKnown };
         });
 
         return results;
@@ -626,6 +629,13 @@ public sealed class GitRepoInspector
         if (result.StdOut.AsSpan().Count('\n') > 100_000)
             throw new IOException("Patch exceeds the 100,000 line preview limit. Open this file locally.");
         return file with { Patch = result.StdOut };
+    }
+
+    internal static async Task<string?> GetOriginAsync(string root, CancellationToken token)
+    {
+        var result = await RunGitAsync(root, ["remote", "get-url", "origin"], token);
+        token.ThrowIfCancellationRequested();
+        return result.Ok ? result.StdOut.Trim() : null;
     }
 
     private static async Task<(bool Ok, string StdOut, string StdErr)> RunGitAsync(

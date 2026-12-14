@@ -13,8 +13,13 @@ public partial class WorkspaceWorktreesTab : IDisposable
     [Inject] private TaskLeaseStore Tasks { get; set; } = default!;
     [Inject] private NavigationManager Navigation { get; set; } = default!;
 
-    private sealed record Row(WorktreeComparison? Comparison, AgentTask? Task)
+    [Inject] private WorktreeRemoteCache Remotes { get; set; } = default!;
+
+    private sealed class Row(WorktreeComparison? comparison, AgentTask? task)
     {
+        public WorktreeComparison? Comparison => comparison;
+        public AgentTask? Task => task;
+        public Publication Remote { get; set; } = RemoteSnapshot.Describe(comparison?.Checkout, null);
         public GitWorktreeStatus? Git => Comparison?.Checkout;
         public string Branch => Git is null ? Task?.Worktree?.Branch ?? "Unknown branch" : Git.Branch ?? "Detached HEAD";
         public string? Path => Git?.Path ?? Task?.Worktree?.Path;
@@ -45,6 +50,9 @@ public partial class WorkspaceWorktreesTab : IDisposable
         ("linked", "Linked Tasks", "Review", r => r.Task is not null),
         ("unbound", "No Task", "unlink", r => r.Task is null && r.Git?.IsMain != true),
         ("dirty", "Local changes", "edit", r => r.Git?.IsDirty == true),
+        ("unpushed", "Unpushed", "upload", r => r.Remote.Unpushed),
+        ("open-pr", "Open PRs", "pull", r => r.Remote.Pull?.State == "OPEN"),
+        ("merged", "Merged", "merge", r => r.Remote.Pull?.State == "MERGED"),
         ("active", "Active lease", "clock", r => r.Task?.HasActiveLease == true),
         ("expired", "Expired lease", "Expired", r => r.Task?.HasExpiredLease == true),
         ("unleased", "Unleased", "unlock", r => r.Task?.Lease is null)
@@ -70,8 +78,39 @@ public partial class WorkspaceWorktreesTab : IDisposable
         await RefreshAsync(query.GetValueOrDefault("wt").ToString());
     }
 
-    private async Task RefreshAsync(string? target = null)
+    private RemoteResult? _remote;
+    private bool? _refreshAfterRender;
+    private bool _checking;
+    private int _generation;
+
+    private string RemoteHint => _remote?.CheckedAt is { } at
+        ? $"Origin checked {at.LocalDateTime:g}. Ahead counts use the last fetched upstream. Showing up to 100 branches and 100 recently updated PRs."
+        : "Git tracking data is local. GitHub checks require a github.com origin and authenticated gh CLI.";
+
+    private void SetRemote(RemoteResult? result)
     {
+        _remote = result;
+        foreach (var row in _rows)
+            row.Remote = RemoteSnapshot.Describe(row.Git, result?.Snapshot);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_refreshAfterRender is not bool force || Workspace.RootPath is not { } root) return;
+        _refreshAfterRender = null;
+        var generation = _generation;
+        var token = _lifetime.Token;
+        var result = await Remotes.RefreshAsync(root, force);
+        if (token.IsCancellationRequested || generation != _generation) return;
+        _checking = false;
+        SetRemote(result);
+        if (_filter is "unpushed" or "open-pr" or "merged") await FilterAsync(_filter);
+        StateHasChanged();
+    }
+
+    private async Task RefreshAsync(string? target = null, bool force = false)
+    {
+        _generation++;
         _loading = true;
         _warning = null;
         _preview?.Cancel();
@@ -99,8 +138,11 @@ public partial class WorkspaceWorktreesTab : IDisposable
             .ThenBy(r => r.Branch, StringComparer.OrdinalIgnoreCase).ToList();
         var path = _selected?.Path;
         _selected = null;
+        _checking = comparisons.Count > 0;
+        if (_checking) SetRemote(Remotes.Peek(Workspace.RootPath!));
         _loading = false;
         await FilterAsync(_filter, target, path);
+        if (_checking && !token.IsCancellationRequested) _refreshAfterRender = force;
     }
 
     private async Task FilterAsync(string key, string? target = null, string? path = null)

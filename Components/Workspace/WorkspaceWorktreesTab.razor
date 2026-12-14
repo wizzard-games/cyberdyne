@@ -8,9 +8,9 @@
         <section>
             @foreach (var filter in Filters)
             {
-                if (filter.Key is "" or "active")
+                if (filter.Key is "" or "active" or "unpushed")
                 {
-                    <div class="caps">@(filter.Key == "" ? "Worktrees" : "Leases")</div>
+                    <div class="caps">@(filter.Key == "" ? "Worktrees" : filter.Key == "active" ? "Leases" : "Remote")</div>
                 }
                 <button class="wt-filter" aria-pressed="@(_filter == filter.Key)" title="@filter.Label"
                         @onclick="() => FilterAsync(filter.Key)">
@@ -26,11 +26,16 @@
 <div class="worktree-board">
     <header>
         <h1>Worktrees</h1><small class="count">@_visible.Count</small>
+        <small class="sync" title="@RemoteHint" role="status">
+            @if (_checking) { <text>Checking GitHub…</text> }
+            else if (_remote?.Error is { } reason) { <text>@reason @(_remote.Snapshot is null ? "" : "· cached")</text> }
+            else if (_remote?.CheckedAt is { } at) { <text>GitHub · @at.LocalDateTime.ToString("HH:mm")</text> }
+        </small>
         <label class="find"><Glyph Name="search" />
             <input type="search" aria-label="Search Worktrees" placeholder="Find branch, Task or path…"
                    @bind="_search" @bind:event="oninput" @bind:after="() => FilterAsync(_filter)" /><kbd>/</kbd>
         </label>
-        <button class="refresh" title="Refresh Git and Task status" disabled="@_loading" @onclick="() => RefreshAsync()"><Glyph Name="refresh" /></button>
+        <button class="refresh" title="Refresh Git, Tasks and GitHub" disabled="@_loading" @onclick="() => RefreshAsync(force: true)"><Glyph Name="refresh" /></button>
     </header>
     @if (_warning is not null) { <p class="warning">@_warning</p> }
     @if (_loading)
@@ -39,7 +44,7 @@
     }
     else if (_visible.Count == 0)
     {
-        <div class="empty">No matching Worktrees.
+        <div class="empty">@(_checking && _filter is ("unpushed" or "open-pr" or "merged") ? "Checking GitHub…" : "No matching Worktrees.")
             <button @onclick='() => { _search = ""; return FilterAsync(""); }'>Clear filters</button>
         </div>
     }
@@ -53,6 +58,8 @@
                         <th title="Commits relative to the primary checkout">Against @_baseline</th>
                         <th>Task</th>
                         <th>Working tree</th>
+                        <th title="@RemoteHint">Remote</th>
+                        <th title="Latest matching GitHub pull request">PR</th>
                         <th>Changes</th>
                     </tr>
                 </thead>
@@ -99,6 +106,24 @@
                             else { <span class="status muted">No Task</span> }
                         </td>
                         <td><span class="status @(row.Git is { StatusAvailable: true, IsDirty: false } ? "green" : "gold")">@row.Status</span></td>
+                        <td class="publication" title="@(row.Git?.Upstream ?? "origin") · @RemoteHint">
+                            <span class="@(row.Remote.Unpushed ? "gold" : row.Remote.Label is "Pushed" or "Published" ? "green" : "muted")">@row.Remote.Label</span>
+                        </td>
+                        <td>
+                            @if (row.Remote.Pull is { } pull)
+                            {
+                                <a class="pull @pull.Label" href="@row.Remote.PullUrl" target="_blank" rel="noopener noreferrer"
+                                   title="@pull.HeadRefName · @pull.Label" @onclick:stopPropagation>
+                                    <Glyph Name="@(pull.Label == "Merged" ? "merge" : "pull")" Size="14" />#@pull.Number
+                                    <span>@pull.Label</span>
+                                </a>
+                            }
+                            else if (_remote?.Snapshot is null || _remote.Snapshot.MorePulls)
+                            {
+                                <small title="No confirmed match in available GitHub data">@(_checking ? "…" : "Unknown")</small>
+                            }
+                            else { <small title="No matching pull request">—</small> }
+                        </td>
                         <td>
                             @if (DiffLink(row) is { } url)
                             {
