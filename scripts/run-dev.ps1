@@ -22,7 +22,13 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $url = "http://localhost:$Port"
 
 if ($UseLiveData) {
-    $resolvedDataRoot = Join-Path $repoRoot '.cyberdyne\data'
+    # Same data root as the installed tool: CYBERDYNE_DATA_ROOT, else %LOCALAPPDATA%\Cyberdyne.
+    $resolvedDataRoot = if (-not [string]::IsNullOrWhiteSpace($env:CYBERDYNE_DATA_ROOT)) {
+        $env:CYBERDYNE_DATA_ROOT
+    }
+    else {
+        Join-Path $env:LOCALAPPDATA 'Cyberdyne'
+    }
 }
 elseif (-not [string]::IsNullOrWhiteSpace($DataRoot)) {
     $resolvedDataRoot = $DataRoot
