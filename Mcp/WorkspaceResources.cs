@@ -59,7 +59,7 @@ public sealed class WorkspaceResources
     }
 
     [McpServerResource(UriTemplate = McpCatalog.Resources.KnowledgeConceptTemplate, Name = "Knowledge Concept", MimeType = "text/markdown")]
-    [Description("Returns a Knowledge concept by mounted library key and URI-escaped OKF concept id.")]
+    [Description("Returns a Knowledge concept by mounted library key and kb path without '.md' (wiki/dev-loop). A URI-escaped id also works.")]
     public static async Task<TextResourceContents> KnowledgeConcept(
         string libraryKey,
         string conceptId,

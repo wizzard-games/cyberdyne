@@ -46,7 +46,7 @@ public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
         ## Start
 
         1. Call `workspace_index`. It shows the workspace, its resources, and what waits on the user.
-        2. Read only the resources your task needs.
+        2. Read only the resources your task needs. A doc at `/wiki/notes.md` is `cyberdyne://knowledge/concepts/<libraryKey>/wiki/notes`.
         3. Load another skill from this server when its description fits your task.
 
         ## Write a doc
