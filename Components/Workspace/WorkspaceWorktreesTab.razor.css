@@ -1,0 +1,130 @@
+.mailbox .wt-filter {
+    width:100%; gap:12px; padding:9px 12px; border-radius:7px;
+    color:var(--sub); font-size:13px; font-weight:500;
+}
+.mailbox .wt-filter[aria-pressed] { background:var(--hover); color:var(--ink); }
+.mailbox .wt-filter small { margin-left:auto; }
+.mailbox .wt-filter + .caps { margin-top:20px; }
+.worktree-board {
+    height:100%; min-width:0; display:flex; flex-direction:column;
+    --gap:clamp(15px,2vw,32px); padding-bottom:16px;
+}
+.worktree-board header {
+    display:flex; align-items:center; gap:10px; flex:none; padding:0 var(--gap);
+    min-height:62px; border-bottom:1px solid var(--line); margin-bottom:20px;
+}
+.worktree-board h1 { font-size:16px; letter-spacing:-.02em; }
+.worktree-board .count { background:var(--hover); padding:2px 7px; border-radius:5px; }
+.worktree-board .find { margin-left:auto; width:min(340px,45%); }
+.worktree-board .refresh,.worktree-board .copy,.worktree-board .diff-action {
+    display:inline-flex; align-items:center; gap:8px; border:1px solid var(--line); padding:8px 12px; border-radius:7px;
+    white-space:nowrap; color:var(--ink); font-size:13px;
+}
+.worktree-board .diff-action:hover,.worktree-board .copy:hover { background:var(--hover); border-color:var(--sub); }
+.worktree-board .copy { border-color:transparent; color:var(--sub); font-size:12px; }
+.worktree-board .comparison {
+    margin:0 var(--gap); overflow:auto; min-height:120px; flex:0 1 auto;
+    scrollbar-color:var(--line) var(--bg); scrollbar-width:thin;
+}
+.worktree-board table {
+    width:100%; min-width:944px; table-layout:fixed; border-spacing:0; border-collapse:separate;
+    border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink);
+}
+.worktree-board th,.worktree-board td { padding:0 10px; text-align:left; vertical-align:middle; border:0; }
+.worktree-board th {
+    position:sticky; top:0; z-index:1; background:var(--panel); height:43px;
+    font:11px var(--mono); letter-spacing:.08em; text-transform:uppercase;
+    color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.worktree-board th:first-child { border-radius:10px 0 0; }
+.worktree-board th:nth-child(2) { width:17%; }
+.worktree-board th:nth-child(3) { width:17%; }
+.worktree-board th:nth-child(4) { width:115px; }
+.worktree-board th:nth-child(5) { width:104px; }
+.worktree-board th:nth-child(6) { width:84px; }
+.publication,.pull { font-size:12px; }
+.worktree-board .pull { display:inline-grid; grid-template-columns:auto auto; align-items:center; gap:2px 5px; }
+.pull span { grid-column:1 / -1; }
+.worktree-board .pull:hover { text-decoration:underline; }
+.pull.Merged { color:var(--pr-merged); }
+.pull.Open { color:var(--mint); }
+.pull.Closed { color:var(--accent); }
+.pull.Draft { color:var(--sub); }
+.worktree-board th:last-child { width:92px; border-radius:0 10px 0 0; }
+.worktree-board td { border-top:1px solid var(--line); height:76px; background:transparent; }
+.worktree-board tbody tr { cursor:pointer; transition:all .2s cubic-bezier(.4,0,.2,1); }
+.worktree-board tbody tr:hover { background:var(--panel); }
+.worktree-board tr.chosen { background:color-mix(in srgb,var(--accent) 6%,transparent); }
+.worktree-board tr.chosen td:first-child { box-shadow:inset 3px 0 var(--accent); }
+.worktree-board .branch { display:flex; width:100%; color:var(--cyan); min-width:0; }
+.worktree-board .branch code { color:var(--ink); font-size:13px; font-weight:500; }
+.worktree-board code { background:none; border:0; padding:0; color:var(--dim); font-family:var(--mono); }
+.worktree-board .meta { margin-top:5px; flex-wrap:wrap; gap:8px; }
+.worktree-board .branch code,.worktree-board .task-link small,.worktree-board .change span {
+    display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0;
+}
+.worktree-board .task-link { display:grid; gap:4px; min-width:0; }
+.worktree-board .task-link:hover small { color:var(--ink); }
+.worktree-board .status { text-transform:capitalize; display:inline-flex; gap:7px; align-items:center; font-size:12px; white-space:normal; }
+.status::before { content:""; width:6px; height:6px; flex:none; background:currentColor; border-radius:50%; }
+.worktree-board :is(.gold,.awaiting_review,.changes_requested) { color:var(--gold); }
+.worktree-board :is(.green,.completed,.approved) { color:var(--mint); }
+.worktree-board :is(.blue,.in_progress) { color:var(--cyan); }
+.worktree-board .muted { color:var(--dim); }
+.worktree-board .red,.worktree-board .release { color:var(--accent); }
+.distance { position:relative; height:1px; margin:10px 0; background:var(--line); }
+.distance::before { content:""; position:absolute; width:1px; height:16px; left:50%; top:-8px; background:var(--dim); }
+.distance i { height:3px; position:absolute; top:-1px; background:currentColor; }
+.distance .behind { right:50%; width:var(--left); color:var(--gold); }
+.distance .ahead { left:50%; width:var(--right); color:var(--mint); }
+.distance .synced { left:50%; color:var(--cyan); }
+.distance i::before { content:""; position:absolute; left:0; top:50%; width:9px; height:9px; transform:translate(-50%,-50%); background:currentColor; border-radius:50%; }
+.distance .ahead::before { left:100%; }
+.offset { display:flex; justify-content:center; gap:10px; flex-wrap:wrap; }
+.offset code { font-size:11px; }
+.details {
+    display:grid; grid-template-columns:1fr 1fr; gap:32px; overflow:auto; flex:none;
+    max-height:max(38%,calc(100% - var(--table-size) - 150px)); margin:16px var(--gap) 0; scrollbar-width:thin; padding-bottom:8px;
+}
+.details > div { min-width:0; }
+.details h2 { display:flex; align-items:center; gap:9px; overflow-wrap:anywhere; font-size:16px; min-width:0; }
+.details h2 ::deep svg { color:var(--cyan); }
+.details .path { display:block; overflow-wrap:anywhere; margin:6px 0 12px; }
+.details .binding { display:grid; gap:7px; padding:14px 16px; background:var(--panel); border:1px solid var(--line); border-radius:9px; overflow-wrap:anywhere; }
+.details .binding a { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--cyan); }
+.details .binding a:hover { text-decoration:underline; }
+.details .change { display:flex; align-items:center; gap:9px; padding:12px 6px; border-bottom:1px solid var(--line); color:var(--sub); font-size:13px; }
+.details .change:hover { color:var(--ink); background:var(--panel); }
+.details .change span { margin-right:auto; }
+.meter { width:58px; height:8px; flex:none; background:linear-gradient(to right,var(--mint) var(--added),var(--accent) var(--added)); mask:repeating-linear-gradient(to right,black 0 5px,transparent 5px 7px); }
+@media(max-width:1120px) {
+    .details { gap:15px; }
+    .meter { display:none; }
+}
+@media(max-width:760px) {
+    .worktree-board .sync { font-size:10px; max-width:84px; }
+    .worktree-board header { padding:0 10px; gap:6px; margin-bottom:12px; }
+    .worktree-board .find { width:auto; flex:1; }
+    .worktree-board .find kbd { display:none; }
+    .details { grid-template-columns:minmax(0,1fr); max-height:max(42%,calc(100% - var(--table-size) - 170px)); }
+    .worktree-board .comparison { min-height:110px; }
+}
+
+@media(max-width:1190px) {
+    .worktree-board :is(table,tbody) { display:block; min-width:0; }
+    .worktree-board thead { display:none; }
+    .worktree-board tr {
+        display:grid; grid-template-columns:minmax(0,1fr) 110px; gap:10px;
+        align-items:center; padding:12px; border-bottom:1px solid var(--line);
+    }
+    .worktree-board td { height:auto; padding:0; border:0; min-width:0; }
+    .worktree-board td:nth-child(4) { grid-column:1; grid-row:3; }
+    .worktree-board td:nth-child(5) { grid-column:1; grid-row:4; }
+    .worktree-board td:nth-child(5)::before { content:"Remote · "; color:var(--dim); }
+    .worktree-board td:nth-child(6) { grid-column:2; grid-row:2 / 4; text-align:right; }
+    .worktree-board td:nth-child(7) { grid-column:2; grid-row:4; text-align:right; }
+    .worktree-board tr.chosen { box-shadow:inset 3px 0 var(--accent); }
+    .worktree-board tr.chosen td:first-child { box-shadow:none; }
+    .worktree-board .offset { gap:3px; }
+    .worktree-board .offset code { font-size:10px; }
+}

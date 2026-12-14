@@ -402,6 +402,45 @@ public sealed class GitRepoInspectorTests
         Assert.Contains("&lt;img&gt;", html);
     }
 
+    [Fact]
+    public async Task WorktreeBoard_ComparesToPrimaryAndPreviewsMergeAndLocalChanges()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("base.txt", "initial\n");
+        repo.CommitAll("initial");
+        var path = Path.Combine(repo.ParentDir, "compare");
+        repo.RunGit("worktree", "add", path, "-b", "comparison");
+        File.WriteAllText(Path.Combine(path, "linked.txt"), "linked\n");
+        RunGitIn(path, "add", "linked.txt");
+        RunGitIn(path, "commit", "-m", "linked change");
+        repo.WriteFile("primary.txt", "primary\n");
+        var parent = repo.CommitAll("primary change");
+        var git = new GitRepoInspector();
+        var rows = await git.CompareWorktreesAsync(repo.Root);
+        Assert.Equal(2, rows.Count);
+        Assert.True(rows[0].Checkout.IsMain);
+        Assert.Equal(0, rows[0].Behind);
+        Assert.Equal(1, rows[1].Ahead);
+        Assert.Equal(1, rows[1].Behind);
+        Assert.Equal(rows[1].Checkout.HeadSha, rows[1].Preview()!.Commit);
+
+        repo.RunGit("merge", "--no-ff", "comparison", "-m", "merged");
+        File.WriteAllText(Path.Combine(path, "local.txt"), "local\n");
+        rows = await git.CompareWorktreesAsync(repo.Root);
+        Assert.Equal(0, rows[1].Ahead);
+        Assert.Equal(2, rows[1].Behind);
+        var merged = rows[0].Preview()!;
+        Assert.Equal(parent, merged.BaseRef);
+        Assert.Equal(rows[0].Checkout.HeadSha, merged.HeadRef);
+        Assert.False(merged.IncludePatch);
+        var file = Assert.Single((await git.GetDiffAsync(repo.Root, merged)).Files);
+        Assert.Equal("linked.txt", file.Path);
+        Assert.Empty(file.Patch);
+        var local = rows[1].Preview()!;
+        Assert.Equal(rows[1].Checkout.Path, local.WorktreePath);
+        Assert.Equal("local.txt", Assert.Single((await git.GetDiffAsync(repo.Root, local)).Files).Path);
+    }
+
     private sealed class TempGitRepo : IDisposable
     {
         public string ParentDir { get; }

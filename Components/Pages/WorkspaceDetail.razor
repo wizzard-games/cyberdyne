@@ -36,9 +36,6 @@ else
                         Board <span class="pill-count">@_counts.TotalTasks</span>
                     </a>
                     <a class="filter-pill" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "inbox")">Inbox</a>
-                    <a class="filter-pill @(ActiveTab == "worktrees" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "worktrees")">
-                        Worktrees <span class="pill-count">@_counts.WorktreeCount</span>
-                    </a>
                     <a class="filter-pill @(ActiveTab == "assets" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "assets")">
                         Assets <span class="pill-count">@_assetTotalCount</span>
                     </a>
@@ -69,9 +66,6 @@ else
                     break;
                 case "tasks":
                     <WorkspaceTasksTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" FilteredTasks="@FilteredTasks" SelectedTask="@_selectedTask" SelectedTaskId="@SelectedTaskId" SelectedTaskState="@SelectedTaskState" ShowCreateTask="@ShowCreateTask" />
-                    break;
-                case "worktrees":
-                    <WorkspaceWorktreesTab WorkspaceKey="@WorkspaceKey" Worktrees="@_worktrees" FilteredWorktrees="@FilteredWorktrees" SelectedFilter="@SelectedWorktreeFilter" SelectedWorktree="@_selectedWorktree" />
                     break;
                 case "assets":
                     <WorkspaceAssetsTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" SelectedFilter="@SelectedAssetFilter" />
@@ -106,14 +100,12 @@ else
     private KnowledgeValidationResult? _strictValidation;
     private IReadOnlyList<WorkspaceSkillSummary> _skills = [];
     private IReadOnlyList<AgentTask> _tasks = [];
-    private IReadOnlyList<WorktreeTaskSummary> _worktrees = [];
     private WorkspaceTaskCounts _counts = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
     private IReadOnlyList<KnowledgeSuggestion> _suggestions = [];
     private int _pendingSuggestionCount;
     private int _assetTotalCount;
 
     private AgentTask? _selectedTask;
-    private WorktreeTaskSummary? _selectedWorktree;
     private KnowledgeTagModel? _tagModel;
     private KnowledgeSuggestionPreview? _selectedSuggestionPreview;
 
@@ -125,13 +117,11 @@ else
     private string? SuggestionErrorMessage;
     private string? SelectedTaskId;
     private string SelectedTaskState = "";
-    private string? SelectedWorktreeTaskId;
-    private string SelectedWorktreeFilter = "";
     private string SelectedAssetFilter = "";
     private bool ShowCreateTask;
     private KnowledgeTagSort TagSort = KnowledgeTagSort.Name;
 
-    private bool IsTasksSection => ActiveTab is "tasks" or "inbox" or "worktrees" or "assets";
+    private bool IsTasksSection => ActiveTab is "tasks" or "inbox" or "assets";
     private bool IsKnowledgeSection => ActiveTab is "documents" or "knowledge" or "suggestions" or "tags" or "dead-links";
 
     protected override async Task OnParametersSetAsync()
@@ -170,7 +160,6 @@ else
 
         var rollup = await Rollups.GetWorkspaceRollupAsync(_workspace);
         _tasks = rollup.Tasks;
-        _worktrees = rollup.Worktrees;
         _counts = rollup.Counts;
         _assetTotalCount = AssetsGallery.Count(_tasks, "");
         _suggestions = await KnowledgeSuggestions.ListAsync(WorkspaceKey);
@@ -186,7 +175,7 @@ else
     private void ParseQueryParameters()
     {
         var tab = GetQueryParam("tab", "overview");
-        ActiveTab = tab is "inbox" or "overview" or "tasks" or "worktrees" or "assets" or "documents" or "knowledge" or "suggestions" or "tags" or "dead-links" or "setup" or "skills" or "settings" or "mcp"
+        ActiveTab = tab is "inbox" or "overview" or "tasks" or "assets" or "documents" or "knowledge" or "suggestions" or "tags" or "dead-links" or "setup" or "skills" or "settings" or "mcp"
             ? tab
             : "overview";
         SearchQuery = GetQueryParam("search", "");
@@ -199,9 +188,6 @@ else
         SuggestionErrorMessage = GetQueryParam("error", null);
         SelectedTaskId = GetQueryParam("taskId", null);
         SelectedTaskState = GetQueryParam("state", "");
-        SelectedWorktreeTaskId = GetQueryParam("wt", null);
-        var wtState = GetQueryParam("wtState", "");
-        SelectedWorktreeFilter = wtState is "active" or "expired" or "unleased" ? wtState : "";
         var roleFilter = GetQueryParam("role", "");
         SelectedAssetFilter = AssetsGallery.Filters.Any(f => f.Filter == roleFilter) ? roleFilter : "";
         ShowCreateTask = string.Equals(GetQueryParam("newTask", ""), "1", StringComparison.Ordinal);
@@ -215,13 +201,6 @@ else
             : ActiveTab == "tasks" ? FilteredTasks.FirstOrDefault()?.TaskId : null;
         _selectedTask = !string.IsNullOrWhiteSpace(effectiveTaskId)
             ? await TaskLeases.GetTaskAsync(WorkspaceKey, effectiveTaskId)
-            : null;
-
-        _selectedWorktree = ActiveTab == "worktrees"
-            ? (!string.IsNullOrWhiteSpace(SelectedWorktreeTaskId)
-                ? FilteredWorktrees.FirstOrDefault(w => string.Equals(w.TaskId, SelectedWorktreeTaskId, StringComparison.OrdinalIgnoreCase))
-                    ?? FilteredWorktrees.FirstOrDefault()
-                : FilteredWorktrees.FirstOrDefault())
             : null;
 
         _tagModel = ActiveTab == "tags" && _knowledge?.State == "indexed" && _workspace is not null
@@ -254,13 +233,11 @@ else
         _diagnostics = [];
         _skills = [];
         _tasks = [];
-        _worktrees = [];
         _counts = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
         _suggestions = [];
         _pendingSuggestionCount = 0;
         _assetTotalCount = 0;
         _selectedTask = null;
-        _selectedWorktree = null;
         _selectedSuggestionPreview = null;
         _tagModel = null;
     }
@@ -269,14 +246,6 @@ else
         string.IsNullOrWhiteSpace(SelectedTaskState)
             ? _tasks
             : _tasks.Where(t => string.Equals(t.State, SelectedTaskState, StringComparison.OrdinalIgnoreCase)).ToArray();
-
-    private IReadOnlyList<WorktreeTaskSummary> FilteredWorktrees => SelectedWorktreeFilter switch
-    {
-        "active" => _worktrees.Where(w => !string.IsNullOrWhiteSpace(w.LeaseHolder) && !w.LeaseExpired).ToArray(),
-        "expired" => _worktrees.Where(w => w.LeaseExpired).ToArray(),
-        "unleased" => _worktrees.Where(w => string.IsNullOrWhiteSpace(w.LeaseHolder)).ToArray(),
-        _ => _worktrees
-    };
 
     private string GetQueryParam(string key, string? defaultValue)
     {

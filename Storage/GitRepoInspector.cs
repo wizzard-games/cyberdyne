@@ -19,7 +19,27 @@ public sealed record GitWorktreeStatus(
     int UntrackedCount,
     int Ahead,
     int Behind,
-    string? Upstream);
+    string? Upstream)
+{
+    public bool TrackingKnown { get; init; }
+    internal bool StatusAvailable { get; init; }
+}
+
+public sealed record WorktreeComparison(
+    GitWorktreeStatus Checkout, int? Ahead, int? Behind, string? CommitDate, string? FirstParent)
+{
+    // A merge commit needs an explicit first-parent comparison to show its files.
+    public GitDiffRequest? Preview()
+    {
+        if (!Checkout.StatusAvailable) return null;
+        if (Checkout.IsDirty)
+            return new(WorktreePath: Checkout.IsMain ? null : Checkout.Path, IncludePatch: false);
+        if (Checkout.HeadSha is not { } sha || CommitDate is null) return null;
+        return FirstParent is null
+            ? new(Commit: sha, IncludePatch: false)
+            : new(BaseRef: FirstParent, HeadRef: sha, IncludePatch: false);
+    }
+}
 
 public sealed record GitRefSummary(
     string Name,
@@ -122,13 +142,15 @@ public sealed class GitRepoInspector
         }
 
         var entries = ParseWorktreePorcelain(listResult.StdOut);
-        var results = new List<GitWorktreeStatus>(entries.Count);
-
-        for (var i = 0; i < entries.Count; i++)
+        var results = new GitWorktreeStatus[entries.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, entries.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken }, async (i, token) =>
         {
             var entry = entries[i];
             var isMain = i == 0 || string.Equals(NormalizePath(entry.Path), NormalizePath(repoRoot), StringComparison.OrdinalIgnoreCase);
 
+            var available = false;
+            var trackingKnown = false;
             var staged = 0;
             var unstaged = 0;
             var untracked = 0;
@@ -138,14 +160,16 @@ public sealed class GitRepoInspector
 
             if (!entry.IsBare && !entry.IsPrunable && Directory.Exists(entry.Path))
             {
-                var status = await RunGitAsync(entry.Path, ["status", "--porcelain=v2", "--branch"], cancellationToken);
+                var status = await RunGitAsync(entry.Path, ["status", "--porcelain=v2", "--branch"], token);
                 if (status.Ok)
                 {
+                    available = true;
+                    trackingKnown = status.StdOut.Contains("# branch.ab ", StringComparison.Ordinal);
                     (staged, unstaged, untracked, ahead, behind, upstream) = ParseStatusV2(status.StdOut);
                 }
             }
 
-            results.Add(new GitWorktreeStatus(
+            results[i] = new GitWorktreeStatus(
                 Path: entry.Path,
                 Branch: entry.Branch,
                 HeadSha: entry.HeadSha,
@@ -159,10 +183,47 @@ public sealed class GitRepoInspector
                 UntrackedCount: untracked,
                 Ahead: ahead,
                 Behind: behind,
-                Upstream: upstream));
-        }
+                Upstream: upstream) { StatusAvailable = available, TrackingKnown = trackingKnown };
+        });
 
         return results;
+    }
+
+    public async Task<IReadOnlyList<WorktreeComparison>> CompareWorktreesAsync(
+        string root, CancellationToken cancellationToken = default)
+    {
+        var checkouts = await ListWorktreesAsync(root, cancellationToken);
+        if (checkouts.Count == 0) return [];
+        // Ahead/behind from status is relative to each tracking branch. The board
+        // uses one common baseline, the primary checkout at the time of the scan.
+        var baseline = checkouts[0].HeadSha;
+        var heads = checkouts.Select(c => c.HeadSha).OfType<string>().Distinct().ToArray();
+        var details = new System.Collections.Concurrent.ConcurrentDictionary<string,
+            (int? Ahead, int? Behind, string? Date, string? Parent)>();
+        await Parallel.ForEachAsync(heads,
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken }, async (head, token) =>
+        {
+            if (!IsSafeRef(head) || head.All(c => c == '0')) return;
+            var log = await RunGitAsync(root, ["log", "-1", "--format=%cs %P", head, "--"], token);
+            if (!log.Ok) return;
+            var fields = log.StdOut.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length == 0) return;
+            int? ahead = null, behind = null;
+            if (head == baseline) ahead = behind = 0;
+            else if (!string.IsNullOrEmpty(baseline) && IsSafeRef(baseline))
+            {
+                var count = await RunGitAsync(root, ["rev-list", "--left-right", "--count", $"{baseline}...{head}", "--"], token);
+                var parts = count.StdOut.Trim().Split('\t');
+                if (count.Ok && parts.Length == 2 && int.TryParse(parts[0], out var left) && int.TryParse(parts[1], out var right))
+                    (ahead, behind) = (right, left);
+            }
+            details[head] = (ahead, behind, fields[0], fields.Length > 2 ? fields[1] : null);
+        });
+        return checkouts.Select(c =>
+        {
+            var info = details.GetValueOrDefault(c.HeadSha ?? "");
+            return new WorktreeComparison(c, info.Ahead, info.Behind, info.Date, info.Parent);
+        }).ToArray();
     }
 
     public async Task<GitDiffResult> GetDiffAsync(
@@ -568,6 +629,13 @@ public sealed class GitRepoInspector
         if (result.StdOut.AsSpan().Count('\n') > 100_000)
             throw new IOException("Patch exceeds the 100,000 line preview limit. Open this file locally.");
         return file with { Patch = result.StdOut };
+    }
+
+    internal static async Task<string?> GetOriginAsync(string root, CancellationToken token)
+    {
+        var result = await RunGitAsync(root, ["remote", "get-url", "origin"], token);
+        token.ThrowIfCancellationRequested();
+        return result.Ok ? result.StdOut.Trim() : null;
     }
 
     private static async Task<(bool Ok, string StdOut, string StdErr)> RunGitAsync(
