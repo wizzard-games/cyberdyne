@@ -250,6 +250,77 @@ public sealed class GitRepoInspectorTests
         Assert.Contains("Rename c to something descriptive.", feedback, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task FilePatch_UsesExactListedPathWithoutLoadingOtherPatches()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("original.txt", "rename me\n");
+        var start = repo.CommitAll("baseline");
+        repo.RunGit("mv", "original.txt", "renamed.txt");
+        repo.WriteFile("src/[a].cs", "chosen\n");
+        repo.WriteFile("src/a.cs", "other\n");
+        repo.WriteFile("café.cs", "unicode\n");
+        repo.WriteFile("many-lines.txt", new string('\n', 100_001));
+        repo.WriteFile("oversize.txt", new string('a', 2_100_000));
+        var end = repo.CommitAll("changes");
+
+        var git = new GitRepoInspector();
+        var listing = await git.GetDiffAsync(repo.Root, new(BaseRef: start, HeadRef: end, IncludePatch: false));
+        Assert.True(listing.Ok, listing.Error);
+        Assert.Equal(6, listing.TotalFiles);
+        Assert.All(listing.Files, file => Assert.Empty(file.Patch));
+        Task<GitDiffFile> Load(string name) =>
+            git.GetFilePatchAsync(listing, listing.Files.ToList().FindIndex(f => f.Path == name));
+
+        var patch = await Load("src/[a].cs");
+        Assert.Contains("+chosen", patch.Patch);
+        Assert.DoesNotContain("+other", patch.Patch);
+        Assert.Contains("+unicode", (await Load("café.cs")).Patch);
+        Assert.Contains("rename from original.txt", (await Load("renamed.txt")).Patch);
+        var error = await Assert.ThrowsAsync<IOException>(() => Load("oversize.txt"));
+        Assert.Contains("2 MB", error.Message);
+        var manyLines = await Assert.ThrowsAsync<IOException>(() => Load("many-lines.txt"));
+        Assert.Contains("100,000", manyLines.Message);
+        Assert.All(listing.Files, file => Assert.Empty(file.Patch));
+    }
+
+    [Fact]
+    public async Task FilePatch_PreservesStagedAndUntrackedComparisons()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("file.txt", "old\n");
+        repo.CommitAll("baseline");
+        repo.WriteFile("file.txt", "staged\n");
+        repo.RunGit("add", "file.txt");
+        repo.WriteFile("file.txt", "local\n");
+        repo.WriteFile("new.txt", "new\n");
+        var git = new GitRepoInspector();
+        var staged = await git.GetDiffAsync(repo.Root, new(StagedOnly: true, IncludePatch: false));
+        Assert.Single(staged.Files);
+        Assert.Contains("+staged", (await git.GetFilePatchAsync(staged, 0)).Patch);
+        var working = await git.GetDiffAsync(repo.Root, new(IncludePatch: false));
+        Assert.Contains("+local", (await git.GetFilePatchAsync(working, 0)).Patch);
+        Assert.Contains("+new", (await git.GetFilePatchAsync(working, 1)).Patch);
+    }
+
+    [Fact]
+    public void ReviewRows_AlignChangesAndPreserveLineNumbersAndEscaping()
+    {
+        var lines = DiffReviewFormatter.ParseLines("--- a/file\n+++ b/file\n@@ -5,2 +5,3 @@\n--- old\n+++ new\n+extra\n context\n");
+        var rows = DiffReviewFormatter.Rows(lines, true);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal(5, rows[1].Left!.OldLine);
+        Assert.Equal(5, rows[1].Right!.NewLine);
+        Assert.Null(rows[2].Left);
+        Assert.Equal(6, rows[2].Right!.NewLine);
+        Assert.Equal(6, rows[3].Left!.OldLine);
+        Assert.Equal(7, rows[3].Right!.NewLine);
+        Assert.Equal(5, DiffReviewFormatter.Rows(lines, false).Count);
+        var html = DiffReviewFormatter.Highlight("+<script>var x = \"<img>\";</script>").Value;
+        Assert.DoesNotContain("<script>", html);
+        Assert.Contains("&lt;img&gt;", html);
+    }
+
     private sealed class TempGitRepo : IDisposable
     {
         public string ParentDir { get; }

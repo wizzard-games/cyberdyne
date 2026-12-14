@@ -1,0 +1,82 @@
+@using Cyberdyne.Storage
+@inject IJSRuntime JS
+
+<section class="studio explorer-pane diff-browser">
+    <div class="bar"><span class="caps">Changed files</span><small>@Files.Count</small></div>
+    <label class="find"><Glyph Name="search" /><input placeholder="Filter files…" aria-label="Filter files" @bind="Filter" @bind:event="oninput" /><kbd>/</kbd></label>
+    <div class="tree" @ref="_list" @key="_filter">
+        @if (_items.Count == 0) { <div class="empty">No matching files</div> }
+        <Virtualize Items="_items" Context="item" ItemSize="34" OverscanCount="8">
+            @if (item.Index < 0)
+            {
+                <button class="directory" title="@item.Name" aria-expanded="@(!_closed.Contains(item.Name))" @onclick="() => Toggle(item.Name)">
+                    <Glyph Name="@(_closed.Contains(item.Name) ? "right" : "down")" Size="14" /><Glyph Name="folder" /><span>@item.Name</span>
+                </button>
+            }
+            else
+            {
+                var file = Files[item.Index];
+                <button data-file class="entry @(Selected == item.Index ? "active" : "")" aria-current="@(Selected == item.Index ? "true" : null)" title="@file.Path · @file.Status" @onclick="() => Select.InvokeAsync(item.Index)">
+                    @if (Viewed.Contains(item.Index)) { <span class="done"><Glyph Name="check" Size="15" /></span> }
+                    else { <Glyph Name="file" Size="15" /> }
+                    <span class="name">@item.Name</span>
+                    @if (Comments.Any(c => c.FilePath == file.Path)) { <Glyph Name="Review" Size="14" /> }
+                    <small class="@file.Status">@(file.Status == "untracked" ? "?" : char.ToUpperInvariant(file.Status[0]))</small>
+                </button>
+            }
+        </Virtualize>
+    </div>
+    <div class="progress">
+        <div class="bar"><small>Viewed</small><small>@Viewed.Count of @Files.Count files</small></div>
+        <progress value="@Viewed.Count" max="@Math.Max(1, Files.Count)"></progress>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<GitDiffFile> Files { get; set; } = [];
+    [Parameter] public int Selected { get; set; }
+    [Parameter, EditorRequired] public HashSet<int> Viewed { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<InlineReviewComment> Comments { get; set; } = [];
+    [Parameter] public EventCallback<int> Select { get; set; }
+
+    private sealed record Item(int Index, string Name);
+    private readonly HashSet<string> _closed = [];
+    private List<Item> _items = [];
+    private string _filter = "";
+    private string Filter
+    {
+        get => _filter;
+        set { _filter = value; _closed.Clear(); Rebuild(); }
+    }
+    private ElementReference _list;
+    private int _last = -1;
+
+    protected override void OnInitialized() => Rebuild();
+
+    private void Toggle(string folder)
+    {
+        if (!_closed.Add(folder)) _closed.Remove(folder);
+        Rebuild();
+    }
+
+    private void Rebuild()
+    {
+        _items = [];
+        var matches = Enumerable.Range(0, Files.Count)
+            .Where(i => Files[i].Path.Contains(_filter, StringComparison.OrdinalIgnoreCase));
+        foreach (var group in matches.GroupBy(i => Path.GetDirectoryName(Files[i].Path)?.Replace('\\', '/') ?? ""))
+        {
+            if (group.Key.Length > 0) _items.Add(new(-1, group.Key));
+            if (!_closed.Contains(group.Key))
+                foreach (var i in group) _items.Add(new(i, Path.GetFileName(Files[i].Path)));
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Selected == _last) return;
+        _last = Selected;
+        var row = _items.FindIndex(i => i.Index == Selected);
+        if (row >= 0) await JS.InvokeVoidAsync("workspaceUI.revealDiff", _list, row * 34);
+    }
+}

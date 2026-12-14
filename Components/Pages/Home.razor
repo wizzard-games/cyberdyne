@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Components.Sections
 @page "/"
 @page "/workspaces"
 @page "/workspaces/{WorkspaceKey}"
@@ -13,11 +14,11 @@
 @inject KnowledgeDocumentContentService Content
 @inject IJSRuntime JS
 
-<PageTitle>@(Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
-<div class="signal mail-shell @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
+<div class="signal mail-shell @(Diff ? "diff-shell" : "") @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
     <aside class="shell-side">
         <button class="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" data-sidebar>
             <Glyph Name="left" Size="16" />
@@ -54,6 +55,7 @@
             <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
+            <a href="@WorkspaceLink("diff")" title="Diff" aria-label="Diff" data-page="Diff" aria-current="@(Diff ? "page" : null)"><Glyph Name="Diff" /><span>Diff</span></a>
         </nav>
         <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
         @if (Knowledge && Session is not null)
@@ -77,6 +79,10 @@
             </section>
             <a class="local" href="/workspaces" title="Manage workspaces"><i class="dot"></i>Manage workspaces</a></div>
         }
+        else if (Diff)
+        {
+            <SectionOutlet SectionName="diff-files" />
+        }
         else if (Ideas)
         {
             <div class="rail mailbox"><section>@SearchBox</section>@Tools</div>
@@ -87,23 +93,30 @@
         }
     </aside>
     <div class="mail-main">
-        <header class="bar top">
-            <div class="tools">
-                @if (Knowledge && ReturnUrl is not null)
-                {
-                    <a class="return" href="@ReturnUrl"><Glyph Name="back" /> Return to task</a>
-                }
-                @if (Current is not null)
-                {
-                    <button class="more" popovertarget="workspace-tools"><Glyph Name="all" Size="15" /> Tools <Glyph Name="down" Size="14" /></button>
-                    <div popover id="workspace-tools">@Tools</div>
-                }
-            </div>
-            <SignalWave @key="Current?.Key" WorkspaceKeys="PortfolioData.Workspaces.Select(w => w.Workspace.Key).Where(k => Current is null || k == Current.Key)" />
-        </header>
+        @if (!Diff)
+        {
+            <header class="bar top">
+                <div class="tools">
+                    @if (Knowledge && ReturnUrl is not null)
+                    {
+                        <a class="return" href="@ReturnUrl"><Glyph Name="back" /> Return to task</a>
+                    }
+                    @if (Current is not null)
+                    {
+                        <button class="more" popovertarget="workspace-tools"><Glyph Name="all" Size="15" /> Tools <Glyph Name="down" Size="14" /></button>
+                        <div popover id="workspace-tools">@Tools</div>
+                    }
+                </div>
+                <SignalWave @key="Current?.Key" WorkspaceKeys="PortfolioData.Workspaces.Select(w => w.Workspace.Key).Where(k => Current is null || k == Current.Key)" />
+            </header>
+        }
         @if (Problem is not null)
         {
             <div role="alert" class="warning">@Problem</div>
+        }
+        else if (Diff && Current is not null)
+        {
+            <WorkspaceDiffTab @key="Nav.Uri" Workspace="Current" Tasks="PortfolioData.Workspaces.First(w => w.Workspace == Current).Tasks" />
         }
         else if (Inbox)
         {

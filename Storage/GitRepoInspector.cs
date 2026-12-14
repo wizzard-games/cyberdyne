@@ -59,7 +59,11 @@ public sealed record GitDiffResult(
     int TotalAdditions,
     int TotalDeletions,
     bool Truncated,
-    IReadOnlyList<GitDiffFile> Files);
+    IReadOnlyList<GitDiffFile> Files)
+{
+    // Retain the resolved command for this listing only. Never expose it in MCP JSON.
+    internal IReadOnlyList<string> PatchArgs { get; init; } = [];
+}
 
 public sealed record GitDiffRequest(
     string? BaseRef = null,
@@ -308,9 +312,10 @@ public sealed class GitRepoInspector
             var untrackedRes = await RunGitAsync(workingDir, ["ls-files", "--others", "--exclude-standard"], cancellationToken);
             if (untrackedRes.Ok)
             {
+                var known = fileEntries.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
                 foreach (var rawLine in untrackedRes.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
-                    if (fileEntries.Any(f => string.Equals(f.Path, rawLine, StringComparison.Ordinal)))
+                    if (!known.Add(rawLine))
                     {
                         continue;
                     }
@@ -377,64 +382,7 @@ public sealed class GitRepoInspector
                 }
             }
 
-            // Synthesize readable previews for small untracked text files.
-            var remainingBudget = Math.Max(0, maxBytes - fileEntries.Sum(f => Encoding.UTF8.GetByteCount(f.Patch)));
-            foreach (var file in fileEntries.Where(f => f.Status == "untracked"))
-            {
-                var fullPath = Path.Combine(workingDir, file.Path.Replace('/', Path.DirectorySeparatorChar));
-                if (!File.Exists(fullPath))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var info = new FileInfo(fullPath);
-                    if (info.Length > 64 * 1024)
-                    {
-                        file.IsBinary = true;
-                        file.Patch = $"[Untracked file: {info.Length:N0} bytes]";
-                        continue;
-                    }
-
-                    var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken);
-                    if (bytes.AsSpan().IndexOf((byte)0) >= 0)
-                    {
-                        file.IsBinary = true;
-                        file.Patch = $"[Untracked binary file: {bytes.Length:N0} bytes]";
-                        continue;
-                    }
-
-                    var text = Encoding.UTF8.GetString(bytes);
-                    var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-                    file.Additions = lines.Length;
-                    var sb = new StringBuilder();
-                    sb.AppendLine($"--- /dev/null");
-                    sb.AppendLine($"+++ b/{file.Path}");
-                    sb.AppendLine($"@@ -0,0 +1,{lines.Length} @@");
-                    foreach (var line in lines)
-                    {
-                        sb.Append('+').AppendLine(line);
-                    }
-
-                    var synthesized = sb.ToString();
-                    var byteLen = Encoding.UTF8.GetByteCount(synthesized);
-                    if (byteLen > remainingBudget)
-                    {
-                        truncated = true;
-                        file.Patch = $"[Untracked preview omitted: exceeded {maxBytes:N0} byte budget]";
-                    }
-                    else
-                    {
-                        file.Patch = synthesized;
-                        remainingBudget -= byteLen;
-                    }
-                }
-                catch (IOException)
-                {
-                    file.Patch = "[Unable to read untracked file]";
-                }
-            }
+            truncated |= await ReadUntrackedAsync(workingDir, fileEntries, maxBytes, cancellationToken);
         }
 
         var files = fileEntries
@@ -456,7 +404,7 @@ public sealed class GitRepoInspector
             TotalAdditions: files.Sum(f => f.Additions),
             TotalDeletions: files.Sum(f => f.Deletions),
             Truncated: truncated,
-            Files: files);
+            Files: files) { PatchArgs = patchArgs };
     }
 
     private async Task<IReadOnlyList<GitRefSummary>> ListRefsAsync(
@@ -529,10 +477,104 @@ public sealed class GitRepoInspector
         return commits;
     }
 
+    private static async Task<bool> ReadUntrackedAsync(string workingDir, List<MutableDiffFile> fileEntries,
+        int maxBytes, CancellationToken cancellationToken)
+    {
+        var truncated = false;
+        // Synthesize readable previews for small untracked text files.
+        var remainingBudget = Math.Max(0, maxBytes - fileEntries.Sum(f => Encoding.UTF8.GetByteCount(f.Patch)));
+        foreach (var file in fileEntries.Where(f => f.Status == "untracked"))
+        {
+            var fullPath = Path.Combine(workingDir, file.Path.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(fullPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                var info = new FileInfo(fullPath);
+                if (info.Length > 64 * 1024)
+                {
+                    file.IsBinary = true;
+                    file.Patch = $"[Untracked file: {info.Length:N0} bytes]";
+                    continue;
+                }
+
+                var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken);
+                if (bytes.AsSpan().IndexOf((byte)0) >= 0)
+                {
+                    file.IsBinary = true;
+                    file.Patch = $"[Untracked binary file: {bytes.Length:N0} bytes]";
+                    continue;
+                }
+
+                var text = Encoding.UTF8.GetString(bytes);
+                var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+                file.Additions = lines.Length;
+                var sb = new StringBuilder();
+                sb.AppendLine($"--- /dev/null");
+                sb.AppendLine($"+++ b/{file.Path}");
+                sb.AppendLine($"@@ -0,0 +1,{lines.Length} @@");
+                foreach (var line in lines)
+                {
+                    sb.Append('+').AppendLine(line);
+                }
+
+                var synthesized = sb.ToString();
+                var byteLen = Encoding.UTF8.GetByteCount(synthesized);
+                if (byteLen > remainingBudget)
+                {
+                    truncated = true;
+                    file.Patch = $"[Untracked preview omitted: exceeded {maxBytes:N0} byte budget]";
+                }
+                else
+                {
+                    file.Patch = synthesized;
+                    remainingBudget -= byteLen;
+                }
+            }
+            catch (IOException)
+            {
+                file.Patch = "[Unable to read untracked file]";
+            }
+        }
+        return truncated;
+    }
+
+    // Only accept an index from a server-side listing, never a client-supplied path.
+    public async Task<GitDiffFile> GetFilePatchAsync(GitDiffResult listing, int index,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var file = listing.Files[index];
+        if (listing.PatchArgs.Count == 0) throw new ArgumentException("Missing Git comparison.");
+        var directory = listing.WorktreePath ?? listing.RepoRoot;
+        const int limit = 2_000_000;
+        if (file.IsBinary) return file;
+        if (file.Status == "untracked")
+        {
+            var preview = new MutableDiffFile(file.Path, null, file.Status, 0, 0, false);
+            await ReadUntrackedAsync(directory, [preview], limit, cancellationToken);
+            return file with { Patch = preview.Patch, Additions = preview.Additions, IsBinary = preview.IsBinary };
+        }
+
+        List<string> args = ["--literal-pathspecs", .. listing.PatchArgs, "--", file.Path];
+        if (file.OldPath is not null) args.Add(file.OldPath);
+        var result = await RunGitAsync(directory, args, cancellationToken, limit);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!result.Ok) throw new IOException(result.StdErr.Trim());
+        // A patch made mostly of blank lines can still allocate millions of row objects.
+        if (result.StdOut.AsSpan().Count('\n') > 100_000)
+            throw new IOException("Patch exceeds the 100,000 line preview limit. Open this file locally.");
+        return file with { Patch = result.StdOut };
+    }
+
     private static async Task<(bool Ok, string StdOut, string StdErr)> RunGitAsync(
         string workingDirectory,
         IReadOnlyList<string> args,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? outputLimit = null)
     {
         using var process = new Process
         {
@@ -551,6 +593,8 @@ public sealed class GitRepoInspector
 
         // Disable optional locks so read-only queries never contend with concurrent git operations.
         process.StartInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        process.StartInfo.ArgumentList.Add("-c");
+        process.StartInfo.ArgumentList.Add("core.quotePath=false");
         foreach (var arg in args)
         {
             process.StartInfo.ArgumentList.Add(arg);
@@ -568,13 +612,30 @@ public sealed class GitRepoInspector
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(DefaultCommandTimeout);
 
-        var stdOutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
         var stdErrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
 
         try
         {
+            string stdOut;
+            if (outputLimit is int limit)
+            {
+                // Bound memory before decoding or splitting a large generated patch.
+                using var buffer = new MemoryStream();
+                var chunk = new byte[16384];
+                int count;
+                while ((count = await process.StandardOutput.BaseStream.ReadAsync(chunk, timeoutCts.Token)) > 0)
+                {
+                    if (buffer.Length + count > limit)
+                    {
+                        if (!process.HasExited) process.Kill(entireProcessTree: true);
+                        return (false, "", "Patch exceeds the 2 MB preview limit. Open this file locally.");
+                    }
+                    buffer.Write(chunk, 0, count);
+                }
+                stdOut = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+            }
+            else stdOut = await process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             await process.WaitForExitAsync(timeoutCts.Token);
-            var stdOut = await stdOutTask;
             var stdErr = await stdErrTask;
             return (process.ExitCode == 0, stdOut, stdErr);
         }
