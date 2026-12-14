@@ -51,6 +51,7 @@
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.4.1" />
     <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.4.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
 
   <ItemGroup>

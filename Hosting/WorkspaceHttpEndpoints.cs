@@ -36,6 +36,7 @@ public static class WorkspaceHttpEndpoints
         workspacePostGroup.MapPost("/tasks/{taskId}/requests/{requestId}/answer", AnswerTaskInputRequestAsync);
         workspacePostGroup.MapPost("/knowledge/suggestions/{suggestionId}/accept", AcceptKnowledgeSuggestionAsync);
         workspacePostGroup.MapPost("/knowledge/suggestions/{suggestionId}/reject", RejectKnowledgeSuggestionAsync);
+        workspacePostGroup.MapPost("/knowledge/strict", SetStrictValidationAsync);
 
         app.MapGet("/workspaces/{workspaceKey}/tasks/{taskId}/attachments/{attachmentId}", GetTaskAttachmentAsync);
         app.MapGet(TaskWaitPath, WaitForTaskAsync);
@@ -98,6 +99,22 @@ public static class WorkspaceHttpEndpoints
 
         var workspace = await store.CreateWorkspaceAsync(name, key, rootPath, cancellationToken);
         return TypedResults.Redirect($"/workspaces/{workspace.Key}");
+    }
+
+    private static async Task<RedirectHttpResult> SetStrictValidationAsync(
+        string workspaceKey,
+        HttpRequest request,
+        WorkspaceStore store,
+        CancellationToken cancellationToken)
+    {
+        var form = await request.ReadFormAsync(cancellationToken);
+        var raw = form["strict"].ToString().Trim();
+        var strict = string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(raw, "1", StringComparison.Ordinal)
+            || string.Equals(raw, "on", StringComparison.OrdinalIgnoreCase);
+
+        await store.SetStrictValidationAsync(workspaceKey, strict, cancellationToken);
+        return TypedResults.Redirect($"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab=overview&refresh=1");
     }
 
     private static async Task<RedirectHttpResult> CreateTaskAsync(

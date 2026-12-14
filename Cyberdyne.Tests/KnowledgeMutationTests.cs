@@ -332,4 +332,63 @@ public sealed class KnowledgeMutationTests
         Assert.NotNull(rejected);
         Assert.Equal(KnowledgeSuggestionStatuses.Rejected, rejected!.Status);
     }
+
+    [Fact]
+    public async Task WorkspaceStrictValidation_ToggleAndOnDemandValidate()
+    {
+        using var temp = TestDataRoot.Create();
+        var projectRoot = temp.CreateKnowledgeRoot();
+        var store = temp.CreateStore();
+        await store.CreateWorkspaceAsync("Notes", "notes", projectRoot);
+        var index = temp.CreateKnowledgeIndex();
+        var mutations = temp.CreateKnowledgeMutations(index);
+        var ctx = TestHttpContext.ContextFor("notes");
+
+        const string plainDoc = "# Plain Note\n\nJust markdown, no frontmatter.\n";
+
+        // 1. Default (non-strict) workspace allows saving and patching plain Markdown.
+        var looseWrite = await WorkspaceTools.knowledge_write(
+            "workspace", "plain.md", plainDoc, store, mutations, ctx, CancellationToken.None);
+        Assert.True(looseWrite.Applied);
+
+        var loosePatch = await WorkspaceTools.knowledge_patch(
+            "workspace",
+            "plain.md",
+            [new KnowledgePatchEdit("Just markdown, no frontmatter.", "Updated plain markdown.")],
+            store,
+            mutations,
+            ctx,
+            CancellationToken.None);
+        Assert.True(loosePatch.Applied);
+
+        // 2. Explicit strict=true on knowledge_write rejects plain Markdown even in a non-strict workspace.
+        var explicitStrictWrite = await WorkspaceTools.knowledge_write(
+            "workspace", "strict-doc.md", plainDoc, store, mutations, ctx, CancellationToken.None, strict: true);
+        Assert.False(explicitStrictWrite.Applied);
+        Assert.Contains(explicitStrictWrite.Validation!.Diagnostics, d => d.Code == "OKF_FRONTMATTER_MISSING");
+
+        // 3. On-demand knowledge_validate (whole workspace) defaults to strict=true and reports OKF issues.
+        var onDemand = await WorkspaceTools.knowledge_validate(store, index, ctx, CancellationToken.None);
+        Assert.Equal("errors", onDemand.ValidationState);
+        Assert.Contains(onDemand.Diagnostics, d => d.Code == "OKF_FRONTMATTER_MISSING" && d.RelativePath == "plain.md");
+
+        // 4. Enabling strict validation per workspace enforces OKF on indexing and writes.
+        var strictWorkspace = await store.SetStrictValidationAsync("notes", true);
+        Assert.True(strictWorkspace.Knowledge?.StrictValidation);
+
+        var strictSummary = await index.RebuildWorkspaceAsync(strictWorkspace);
+        Assert.Equal("errors", strictSummary.ValidationState);
+
+        var blockedWrite = await WorkspaceTools.knowledge_write(
+            "workspace", "another-plain.md", plainDoc, store, mutations, ctx, CancellationToken.None);
+        Assert.False(blockedWrite.Applied);
+        Assert.Contains(blockedWrite.Validation!.Diagnostics, d => d.Code == "OKF_FRONTMATTER_MISSING");
+
+        // 5. Switching back to plain-Markdown mode restores loose indexing and saving.
+        var looseAgain = await store.SetStrictValidationAsync("notes", false);
+        Assert.False(looseAgain.Knowledge?.StrictValidation);
+
+        var looseSummary = await index.RebuildWorkspaceAsync(looseAgain);
+        Assert.Equal("ok", looseSummary.ValidationState);
+    }
 }

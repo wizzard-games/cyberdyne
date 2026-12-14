@@ -320,7 +320,8 @@ public sealed class KnowledgeTests
             """);
 
         var result = new KnowledgeMarkdownParser().ParseRootsWithDiagnostics(
-            [new ResolvedKnowledgeRoot("workspace", sourceRoot, "repo", "/")]);
+            [new ResolvedKnowledgeRoot("workspace", sourceRoot, "repo", "/")],
+            strict: true);
         var users = result.Documents.Single(document => document.ConceptId == "tables/users");
         var orders = result.Documents.Single(document => document.ConceptId == "tables/orders");
 
@@ -350,6 +351,95 @@ public sealed class KnowledgeTests
     }
 
     [Fact]
+    public async Task PlainMarkdown_IndexesWithH1TitleAndIgnoresAssetLinks()
+    {
+        using var temp = TestDataRoot.Create();
+        var sourceRoot = temp.CreateKnowledgeRoot();
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "notes"));
+        Directory.CreateDirectory(Path.Combine(sourceRoot, ".obsidian"));
+
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, "index.md"),
+            """
+            # Home Notes
+
+            See [Architecture](notes/arch.md), [Diagram](./diagram.png), and [Config](../appsettings.json).
+            """);
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, "notes", "arch.md"),
+            """
+            # Architecture Overview
+
+            Plain markdown without frontmatter.
+            """);
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, ".obsidian", "scratch.md"),
+            "# Ignored Obsidian Note\n");
+
+        var workspace = await temp.CreateWorkspaceAsync("Plain Notes", "plain-notes", sourceRoot);
+        var knowledgeIndex = temp.CreateKnowledgeIndex();
+
+        var summary = await knowledgeIndex.RebuildWorkspaceAsync(workspace);
+
+        Assert.Equal("indexed", summary.State);
+        Assert.Equal("ok", summary.ValidationState);
+        Assert.Equal(0, summary.ErrorCount);
+        Assert.Equal(0, summary.WarningCount);
+        Assert.Equal(2, summary.DocumentCount);
+
+        var home = Assert.Single(summary.Documents, d => d.ConceptId == "index");
+        var arch = Assert.Single(summary.Documents, d => d.ConceptId == "notes/arch");
+        Assert.Equal("Home Notes", home.Title);
+        Assert.Equal("Architecture Overview", arch.Title);
+        Assert.DoesNotContain(summary.Documents, d => d.RelativePath.Contains(".obsidian", StringComparison.OrdinalIgnoreCase));
+
+        // On-demand strict validation flags plain docs even when the workspace is not strict.
+        var strictCheck = knowledgeIndex.ValidateWorkspace(workspace, strict: true);
+        Assert.Equal("errors", strictCheck.ValidationState);
+        Assert.Contains(strictCheck.Diagnostics, d => d.Code == "OKF_FRONTMATTER_MISSING");
+        Assert.Contains(strictCheck.Diagnostics, d => d.Code == "OKF_RESERVED_FILENAME");
+    }
+
+    [Fact]
+    public void FrontMatter_ParsesCommentsNestedMapsAndStandardYaml()
+    {
+        var markdown =
+            """
+            ---
+            # Obsidian / Hugo style frontmatter
+            title: "External Note"
+            tags:
+              - notes
+              - obsidian
+            author:
+              name: Alice
+              role: engineer
+            summary: |
+              Line one
+              Line two
+            ...
+            # Ignored Heading Because Title Is Set
+
+            Body text.
+            """;
+
+        var loose = new KnowledgeMarkdownParser().ValidateMarkdown(markdown, relativePath: "notes/external.md", strict: false);
+        Assert.Equal("ok", loose.ValidationState);
+        Assert.Empty(loose.Diagnostics);
+
+        var parsed = Cyberdyne.Markdown.FrontMatter.Parse(markdown, out var body);
+        Assert.True(parsed.HasBlock);
+        Assert.True(parsed.IsTerminated);
+        Assert.Empty(parsed.InvalidLines);
+        Assert.Equal("External Note", parsed.GetScalar("title"));
+        Assert.Equal(["notes", "obsidian"], parsed.GetList("tags"));
+        Assert.Equal("Line one\nLine two", parsed.GetScalar("summary"));
+        Assert.Contains("Body text.", body, StringComparison.Ordinal);
+
+        // Strict validation still flags missing OKF type, without false YAML parse errors.
+        var strict = new KnowledgeMarkdownParser().ValidateMarkdown(markdown, relativePath: "notes/external.md", strict: true);
+        Assert.DoesNotContain(strict.Diagnostics, d => d.Code == "OKF_FRONTMATTER_INVALID_LINE");
+        Assert.Contains(strict.Diagnostics, d => d.Code == "OKF_TYPE_MISSING");
+    }
+
+    [Fact]
     public void SkillManifest_IndexesAsSkillType()
     {
         using var temp = TestDataRoot.Create();
@@ -367,7 +457,8 @@ public sealed class KnowledgeTests
             """);
 
         var result = new KnowledgeMarkdownParser().ParseRootsWithDiagnostics(
-            [new ResolvedKnowledgeRoot("workspace", sourceRoot, "repo", "/")]);
+            [new ResolvedKnowledgeRoot("workspace", sourceRoot, "repo", "/")],
+            strict: true);
         var skill = result.Documents.Single(document => document.ConceptId == "skills/okf-author/SKILL");
 
         Assert.Equal("skill", skill.Kind);

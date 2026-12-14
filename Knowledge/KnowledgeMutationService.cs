@@ -94,11 +94,14 @@ public sealed class KnowledgeMutationService
         return true;
     }
 
-    public KnowledgeValidationResult ValidateForTarget(string markdown, ResolvedWritableKnowledgeTarget target)
+    public KnowledgeValidationResult ValidateForTarget(
+        string markdown,
+        ResolvedWritableKnowledgeTarget target,
+        bool strict = false)
     {
         ArgumentNullException.ThrowIfNull(markdown);
         ArgumentNullException.ThrowIfNull(target);
-        return _knowledgeIndex.ValidateMarkdown(markdown, target.ConceptId);
+        return _knowledgeIndex.ValidateMarkdown(markdown, target.ConceptId, strict);
     }
 
     public static bool HasBlockingValidationErrors(KnowledgeValidationResult validation) =>
@@ -111,7 +114,8 @@ public sealed class KnowledgeMutationService
         string markdown,
         CancellationToken cancellationToken = default,
         string? expectedHash = null,
-        bool createOnly = false)
+        bool createOnly = false,
+        bool? strict = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         if (markdown is null)
@@ -124,7 +128,8 @@ public sealed class KnowledgeMutationService
             return new KnowledgeMutationResult(false, libraryKey, relativePath, Error: error);
         }
 
-        var validation = ValidateForTarget(markdown, target!);
+        var useStrict = strict ?? (workspace.Knowledge?.StrictValidation ?? false);
+        var validation = ValidateForTarget(markdown, target!, useStrict);
         if (HasBlockingValidationErrors(validation))
         {
             return new KnowledgeMutationResult(
@@ -183,7 +188,8 @@ public sealed class KnowledgeMutationService
         string libraryKey,
         string relativePath,
         IReadOnlyList<KnowledgePatchEdit> edits,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool? strict = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
 
@@ -214,7 +220,8 @@ public sealed class KnowledgeMutationService
                 Error: patched.Error ?? "Failed to apply patch.");
         }
 
-        var validation = ValidateForTarget(patched.Content, target);
+        var useStrict = strict ?? (workspace.Knowledge?.StrictValidation ?? false);
+        var validation = ValidateForTarget(patched.Content, target, useStrict);
         if (HasBlockingValidationErrors(validation))
         {
             return new KnowledgeMutationResult(

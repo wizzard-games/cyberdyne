@@ -49,23 +49,48 @@ public sealed class WorkspaceTools
     }
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true, OutputSchemaType = typeof(KnowledgeValidationResult))]
-    [Description("Validates Markdown against the OKF Knowledge rules without changing workspace state.")]
-    public static KnowledgeValidationResult knowledge_validate(
-        string markdown,
-        string? target,
-        KnowledgeIndexService knowledgeIndex) =>
-        knowledgeIndex.ValidateMarkdown(markdown, target);
+    [Description("Validates Markdown or the entire current workspace against OKF Knowledge rules without changing workspace state. Pass markdown to validate a single document, or omit markdown to validate the whole workspace. Defaults to strict=true so OKF compliance can be checked at will even in non-strict workspaces.")]
+    public static async Task<KnowledgeValidationResult> knowledge_validate(
+        WorkspaceStore store,
+        KnowledgeIndexService knowledgeIndex,
+        McpWorkspaceContext workspaceContext,
+        CancellationToken cancellationToken,
+        [Description("Optional Markdown content to validate. Omit to validate the entire workspace on disk.")] string? markdown = null,
+        [Description("Optional concept id or relative path (e.g. 'wiki/guide') when validating a single markdown document.")] string? target = null,
+        [Description("When true (default), enforces strict OKF rules (frontmatter, type, title, reserved filenames). When false, checks structural rules only.")] bool strict = true)
+    {
+        if (markdown is not null)
+        {
+            return knowledgeIndex.ValidateMarkdown(markdown, target, strict);
+        }
+
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        var workspace = await store.GetWorkspaceAsync(workspaceKey, cancellationToken);
+        if (workspace is null)
+        {
+            return new KnowledgeValidationResult(
+                "fatal",
+                1,
+                0,
+                0,
+                0,
+                [new KnowledgeDiagnostic("WORKSPACE_NOT_FOUND", "fatal", $"Workspace '{workspaceKey}' was not found.", WorkspaceKnowledgeRoots.FallbackRootKey, null, null, null, null, "workspace", null)]);
+        }
+
+        return knowledgeIndex.ValidateWorkspace(workspace, strict);
+    }
 
     [McpServerTool(UseStructuredContent = true, OutputSchemaType = typeof(KnowledgeMutationResult))]
-    [Description("Creates or overwrites an OKF Markdown document in a read-write Knowledge library (e.g. 'kb', 'global', or a mounted shared library). Validates OKF rules before writing and rebuilds the workspace index.")]
+    [Description("Creates or overwrites a Markdown document in a read-write Knowledge library (e.g. 'kb', 'global', or a mounted shared library). Validates before writing and rebuilds the workspace index.")]
     public static async Task<KnowledgeMutationResult> knowledge_write(
         [Description("Target library key (see cyberdyne://knowledge/index roots, e.g. 'kb' or 'global').")] string libraryKey,
         [Description("Relative path ending in '.md' inside the target library (e.g. 'wiki/notes.md').")] string relativePath,
-        [Description("Full OKF Markdown content including YAML frontmatter.")] string markdown,
+        [Description("Full Markdown content.")] string markdown,
         WorkspaceStore store,
         KnowledgeMutationService mutations,
         McpWorkspaceContext workspaceContext,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [Description("Optional override for strict OKF validation on this write. Defaults to the workspace's strict validation setting.")] bool? strict = null)
     {
         var workspaceKey = workspaceContext.GetWorkspaceKey();
         var workspace = await store.GetWorkspaceAsync(workspaceKey, cancellationToken);
@@ -74,11 +99,11 @@ public sealed class WorkspaceTools
             return new KnowledgeMutationResult(false, libraryKey, relativePath, Error: $"Workspace '{workspaceKey}' was not found.");
         }
 
-        return await mutations.WriteAsync(workspace, libraryKey, relativePath, markdown, cancellationToken);
+        return await mutations.WriteAsync(workspace, libraryKey, relativePath, markdown, cancellationToken, strict: strict);
     }
 
     [McpServerTool(UseStructuredContent = true, OutputSchemaType = typeof(KnowledgeMutationResult))]
-    [Description("Applies targeted oldText -> newText replacements to an existing Markdown document in a read-write Knowledge library. Each oldText must match uniquely. Validates OKF rules before writing and rebuilds the workspace index.")]
+    [Description("Applies targeted oldText -> newText replacements to an existing Markdown document in a read-write Knowledge library. Each oldText must match uniquely. Validates before writing and rebuilds the workspace index.")]
     public static async Task<KnowledgeMutationResult> knowledge_patch(
         [Description("Target library key (e.g. 'kb' or 'global').")] string libraryKey,
         [Description("Relative path ending in '.md' inside the target library.")] string relativePath,
@@ -86,7 +111,8 @@ public sealed class WorkspaceTools
         WorkspaceStore store,
         KnowledgeMutationService mutations,
         McpWorkspaceContext workspaceContext,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [Description("Optional override for strict OKF validation on this patch. Defaults to the workspace's strict validation setting.")] bool? strict = null)
     {
         var workspaceKey = workspaceContext.GetWorkspaceKey();
         var workspace = await store.GetWorkspaceAsync(workspaceKey, cancellationToken);
@@ -95,7 +121,7 @@ public sealed class WorkspaceTools
             return new KnowledgeMutationResult(false, libraryKey, relativePath, Error: $"Workspace '{workspaceKey}' was not found.");
         }
 
-        return await mutations.PatchAsync(workspace, libraryKey, relativePath, edits, cancellationToken);
+        return await mutations.PatchAsync(workspace, libraryKey, relativePath, edits, cancellationToken, strict: strict);
     }
 
     [McpServerTool(Destructive = true, UseStructuredContent = true, OutputSchemaType = typeof(KnowledgeMutationResult))]
