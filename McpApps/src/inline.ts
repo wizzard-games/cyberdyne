@@ -1,6 +1,9 @@
 import { el } from './shared';
 import mark from './status.svg';
-import type { AgentTask, AgentTaskSummary } from './types';
+import antigravity from '../../wwwroot/agents/antigravity.svg';
+import claude from '../../wwwroot/agents/claude.svg';
+import codex from '../../wwwroot/agents/codex.svg';
+import type { AgentTask, AgentTaskSummary, TaskAgent } from './types';
 
 type Open = (taskId?: string) => void;
 
@@ -25,6 +28,17 @@ function label(state: string) {
   return state.charAt(0).toUpperCase() + state.slice(1).replaceAll('_', ' ');
 }
 
+// The web app keeps the same map in Components/Workspace/AgentIcon.razor.
+const agentIcons = new Map([['claude-code', claude], ['claude-ai', claude], ['codex', codex], ['antigravity', antigravity]]);
+
+export function agentName(agent: TaskAgent) {
+  const svg = agentIcons.get(agent.harness ?? '');
+  if (!svg) return label(agent.label);
+  const name = el('i', { class: 'agent-icon', role: 'img', 'aria-label': agent.label, title: agent.actorId ?? agent.label });
+  name.innerHTML = svg; // Static bundled SVG only.
+  return name;
+}
+
 function icon(path: string) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -35,12 +49,12 @@ function icon(path: string) {
   return svg;
 }
 
-function card(title: string, state: string, caption: string, meta: string, detail: HTMLElement | null,
+function card(title: string, state: string, caption: string, meta: Array<string | Node>, detail: HTMLElement | null,
               open: Open | null, taskId?: string) {
   const logo = el('span', { 'aria-hidden': 'true' });
   logo.innerHTML = mark; // Static bundled SVG only.
   const text = el('div', { class: 'inline-title' }, el('strong', { title }, title),
-    el('small', null, el('span', null, caption), meta ? ' · ' + meta : ''));
+    el('small', null, el('span', null, caption), ...meta.flatMap(part => [' · ', part])));
   const heading = el(detail ? 'summary' : 'div', { class: 'inline-heading' }, logo, text,
     detail ? icon('m6 9 6 6 6-6') : null);
   const root = el('article', { class: 'inline-task', 'data-state': state },
@@ -57,11 +71,11 @@ function card(title: string, state: string, caption: string, meta: string, detai
 
 export function taskCard(task: AgentTask, open: Open | null) {
   const state = status(task);
-  const agent = task.lease?.holder.split(':')[0];
+  const agent = task.lease && !task.lease.isExpired ? task.claimedBy : null;
   const previews = task.attachments?.filter(a => a.isImage).length ?? 0;
-  const meta = state === 'needs_input' ? count(task.openRequestCount ?? 1, 'question')
-    : state === 'awaiting_review' && previews ? count(previews, 'preview')
-    : [agent && !task.lease?.isExpired ? label(agent) : '', age(task.updatedAt)].filter(Boolean).join(' · ');
+  const meta = state === 'needs_input' ? [count(task.openRequestCount ?? 1, 'question')]
+    : state === 'awaiting_review' && previews ? [count(previews, 'preview')]
+    : [agent ? agentName(agent) : '', age(task.updatedAt)].filter(part => part !== '');
   const summary = (state === 'changes_requested' && task.review?.feedback) || task.review?.summary || task.description;
   return card(task.title, state, label(state), meta,
     summary ? el('p', { class: 'inline-description' }, summary) : null, open, task.taskId);
@@ -87,7 +101,7 @@ export function taskList(tasks: AgentTaskSummary[], open: Open | null) {
     rows.append(row);
   }
   const root = card(count(tasks.length, 'task'), states[0] ?? 'open', captions[0] ?? '',
-    captions[1] ?? '', tasks.length ? rows : null, open);
+    captions.slice(1), tasks.length ? rows : null, open);
   root.classList.add('inline-list');
   return root;
 }

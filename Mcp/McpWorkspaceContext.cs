@@ -1,4 +1,5 @@
 using ModelContextProtocol;
+using ModelContextProtocol.Server;
 
 namespace Cyberdyne.Mcp;
 
@@ -14,6 +15,13 @@ public sealed class McpWorkspaceContext(IHttpContextAccessor httpContextAccessor
 
         return value;
     }
+
+    /// <summary>The Harness that makes this call, or null when nothing in the call names one.</summary>
+    /// <param name="server">The request-scoped server, which carries the caller's <c>clientInfo</c>.</param>
+    public string? GetHarness(McpServer? server) =>
+        HarnessIdentity.Detect(
+            server?.ClientInfo?.Name,
+            httpContextAccessor.HttpContext?.Request.Headers.UserAgent.ToString());
 
     /// <summary>
     /// The origin the MCP client reached this server on, for links from an MCP App view into the web app.

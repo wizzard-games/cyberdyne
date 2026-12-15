@@ -145,3 +145,6 @@ details[open] > .inline-heading > svg { transform: rotate(180deg); }
   .inline-task .inline-heading { gap: 6px; padding-left: 8px; }
   .inline-rows > * { flex-wrap: wrap; }
 }
+
+/* The web app shows codex.svg as white. Here it follows the host theme. */
+.agent-icon svg { color: inherit; display: inline-block; width: 15px; height: 15px; vertical-align: -3px; }

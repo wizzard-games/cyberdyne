@@ -98,10 +98,10 @@ public sealed class WorkflowsTests
 
         var claimJson = await TaskWorkflowTools.task_claim(
             taskId,
-            "antigravity-session-1",
             tasks,
             context,
             CancellationToken.None,
+            actorId: "antigravity-session-1",
             ttlSeconds: 900,
             worktreePath: @"C:\code\cyberdyne-wt-leases",
             branch: "task/leases",
@@ -130,7 +130,7 @@ public sealed class WorkflowsTests
         Assert.Null(afterReject.Lease);
 
         // Re-claim from a new session, resubmit, approve, and complete.
-        var reclaimJson = await TaskWorkflowTools.task_claim(taskId, "antigravity-session-2", tasks, context, CancellationToken.None, agentKey: "implementer");
+        var reclaimJson = await TaskWorkflowTools.task_claim(taskId, tasks, context, CancellationToken.None, actorId: "antigravity-session-2", agentKey: "implementer");
         using var reclaimDoc = JsonDocument.Parse(reclaimJson);
         var leaseToken2 = reclaimDoc.RootElement.GetProperty("leaseToken").GetString()!;
         await TaskWorkflowTools.task_submit_review(taskId, leaseToken2, "Added exclusivity test.", tasks, context, CancellationToken.None, headSha: "ccc333");

@@ -14,9 +14,9 @@
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="state-pill state-@Task.State">@TaskSignOffRules.FormatState(Task.State)</span>
                 <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(Task.Priority)">P@(Task.Priority)</span>
-                @if (!string.IsNullOrWhiteSpace(Task.Lease?.AgentKey ?? Task.RequiredAgentKey))
+                @if (!string.IsNullOrWhiteSpace(Task.RequiredAgentKey))
                 {
-                    <span class="badge agent">@(Task.Lease?.AgentKey ?? Task.RequiredAgentKey)</span>
+                    <span class="badge agent" title="Required agent key">@Task.RequiredAgentKey</span>
                 }
                 @if (Task.NeedsInput)
                 {
@@ -159,6 +159,10 @@
     private RenderFragment LeaseBody() =>
         @<div class="inspector-body">
             <dl class="kv-grid">
+                <dt>Created by</dt>
+                <dd>@AgentName(Task.CreatedBy)</dd>
+                <dt>Claimed by</dt>
+                <dd>@AgentName(Task.ClaimedBy)</dd>
                 <dt>Lease</dt>
                 <dd>
                     @if (Task.Lease is null)
@@ -221,6 +225,22 @@
                 </form>
             }
         </div>;
+
+    private static RenderFragment AgentName(TaskAgent? agent) =>
+        @<text>
+            @if (agent is null)
+            {
+                <span class="muted">-</span>
+            }
+            else
+            {
+                <AgentIcon Agent="@agent" />
+                @if (agent.Harness is not null)
+                {
+                    <code>@(agent.ActorId ?? agent.Harness)</code>
+                }
+            }
+        </text>;
 
     private RenderFragment AttachmentUpload() =>
         @<div class="inspector-section">

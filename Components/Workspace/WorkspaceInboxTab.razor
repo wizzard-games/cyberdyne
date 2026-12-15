@@ -13,7 +13,7 @@
             <div class="inbox-summary">
                 <small>@WorkspaceKey · @item.TypeLabel</small>
                 <h2>@task.Title</h2>
-                @if (item.AgentKey is not null) { <span class="muted">@item.AgentKey</span> }
+                @if (task.ClaimedBy is { } claimer) { <AgentIcon Agent="@claimer" Action="Claimed by" /> } else if (item.AgentKey is not null) { <span class="muted">@item.AgentKey</span> }
             </div>
 
             @if (item.Request is not null)

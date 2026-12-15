@@ -100,6 +100,10 @@
                                     <a class="table-row-link" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, task.TaskId, SelectedTaskState)">@task.Title</a>
                                     <div class="table-row-sub">
                                         <code>@task.TaskId</code>
+                                        @if (task.CreatedBy is { } creator)
+                                        {
+                                            <span class="agent-by">by <AgentIcon Agent="@creator" Action="Created by" /></span>
+                                        }
                                         @if (task.NeedsInput)
                                         {
                                             <span class="needs-input-pill">needs input</span>
@@ -122,11 +126,15 @@
                                     <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(task.Priority)">P@(task.Priority)</span>
                                 </td>
                                 <td class="col-nowrap">
-                                    @if (!string.IsNullOrWhiteSpace(task.Lease?.AgentKey ?? task.RequiredAgentKey))
+                                    @if (task.ClaimedBy is { } claimer)
                                     {
-                                        <span class="badge agent">@(task.Lease?.AgentKey ?? task.RequiredAgentKey)</span>
+                                        <AgentIcon Agent="@claimer" Action="Claimed by" />
                                     }
-                                    else
+                                    @if (!string.IsNullOrWhiteSpace(task.RequiredAgentKey))
+                                    {
+                                        <span class="badge agent" title="Required agent key">@task.RequiredAgentKey</span>
+                                    }
+                                    @if (task.ClaimedBy is null && string.IsNullOrWhiteSpace(task.RequiredAgentKey))
                                     {
                                         <span class="muted">-</span>
                                     }

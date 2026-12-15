@@ -1,0 +1,31 @@
+@using Cyberdyne.Workflows
+
+@{
+    var title = $"{Action} {Agent.ActorId ?? Agent.Label}".Trim();
+}
+@if (IconFor(Agent.Harness) is { } icon)
+{
+    <img class="agent-icon" src="/agents/@(icon).svg" alt="@Agent.Label" title="@title" />
+}
+else
+{
+    <span class="badge agent" title="@title">@WorkspaceUiFormatting.ShortActor(Agent.Label)</span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public TaskAgent Agent { get; set; } = null!;
+
+    /// <summary>What the agent did, for the tooltip: "Created by" or "Claimed by".</summary>
+    [Parameter]
+    public string Action { get; set; } = "";
+
+    // The widget keeps the same map in McpApps/src/inline.ts.
+    internal static string? IconFor(string? harness) => harness switch
+    {
+        "claude-code" or "claude-ai" => "claude",
+        "codex" => "codex",
+        "antigravity" => "antigravity",
+        _ => null
+    };
+}

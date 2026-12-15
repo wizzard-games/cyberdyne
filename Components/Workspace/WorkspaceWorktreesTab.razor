@@ -169,7 +169,7 @@
                                     }
                                 </div>
                             }
-                            <small>Updated @ShortDate(linked.UpdatedAt) · @(linked.Lease?.AgentKey ?? linked.RequiredAgentKey ?? "Any agent")</small>
+                            <small>Updated @ShortDate(linked.UpdatedAt) · @if (linked.ClaimedBy is { } claimer) { <AgentIcon Agent="@claimer" Action="Claimed by" /> } else { @(linked.RequiredAgentKey ?? "Any agent") }</small>
                             @if (linked.Lease is { } lease)
                             {
                                 <small>@lease.Holder · @(lease.IsExpired ? "Expired" : "Expires") @DateOrDash(lease.ExpiresAt)</small>

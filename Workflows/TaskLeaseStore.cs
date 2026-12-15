@@ -39,6 +39,7 @@ public sealed partial class TaskLeaseStore(
         string? requiredAgentKey = null,
         string? requestedTaskId = null,
         string? actorId = null,
+        string? harness = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
@@ -94,7 +95,7 @@ public sealed partial class TaskLeaseStore(
             agentKey: requiredAgentKey,
             TaskLeaseStates.Open,
             TaskLeaseStates.Open,
-            JsonSerializer.SerializeToElement(new { title, priority, requiredAgentKey }, CyberdyneJson.Indented),
+            JsonSerializer.SerializeToElement(new { title, priority, requiredAgentKey, harness }, CyberdyneJson.Indented),
             now,
             cancellationToken);
 
@@ -250,7 +251,8 @@ public sealed partial class TaskLeaseStore(
                 worktreePath = effectiveWorktreePath,
                 branch = effectiveBranch,
                 baseSha = effectiveBaseSha,
-                previousHolder = isTakeover ? existing.Lease?.Holder : null
+                previousHolder = isTakeover ? existing.Lease?.Holder : null,
+                harness = request.Harness
             }, CyberdyneJson.Indented),
             now,
             cancellationToken);
