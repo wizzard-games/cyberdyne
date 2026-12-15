@@ -1,236 +1,199 @@
-@using Cyberdyne.Knowledge
-@using Cyberdyne.Mcp
-@using Cyberdyne.Storage
 @using Cyberdyne.Workflows
 @using Cyberdyne.Workspaces
+@using Cyberdyne.Storage
+@using static Cyberdyne.Components.Workspace.WorkspaceUiFormatting
 
-<div class="section-header">
-    <div>
-        <p class="eyebrow">Workspace Overview</p>
-        <h1>@Workspace.Name</h1>
-        @if (!string.IsNullOrWhiteSpace(Workspace.RootPath))
-        {
-            <p><code>@Workspace.RootPath</code></p>
-        }
-    </div>
-    <div class="hero-actions">
-        <a class="button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "tasks")}&newTask=1")">+ New Task</a>
-        <a class="secondary-button btn-sm" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "setup")">MCP Setup</a>
-        <a class="ghost-button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "overview")}&refresh=1")">Reindex</a>
-    </div>
-</div>
-
-<div class="stack">
-    <div class="metrics">
-        <a class="metric-card" href="@WorkspaceUiFormatting.TaskFilterUrl(Workspace.Key, TaskLeaseStates.Open)">
-            <div class="metric-label">Open Tasks</div>
-            <div class="metric-value">@Counts.OpenCount</div>
-        </a>
-        <a class="metric-card" href="@WorkspaceUiFormatting.TaskFilterUrl(Workspace.Key, TaskLeaseStates.InProgress)">
-            <div class="metric-label">In Progress</div>
-            <div class="metric-value">@Counts.InProgressCount</div>
-        </a>
-        <a class="metric-card" href="@WorkspaceUiFormatting.TaskFilterUrl(Workspace.Key, TaskLeaseStates.AwaitingReview)">
-            <div class="metric-label">Awaiting Review</div>
-            <div class="metric-value @(Counts.AwaitingReviewCount > 0 ? "warn" : "")">@Counts.AwaitingReviewCount</div>
-        </a>
-        <a class="metric-card" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "worktrees")">
-            <div class="metric-label">Bound Worktrees</div>
-            <div class="metric-value">@Counts.WorktreeCount</div>
-        </a>
-        <a class="metric-card" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "documents")">
-            <div class="metric-label">Knowledge Docs</div>
-            <div class="metric-value">@(Knowledge?.DocumentCount ?? 0)</div>
-        </a>
-        <a class="metric-card" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "dead-links")">
-            <div class="metric-label">Dead Links</div>
-            <div class="metric-value @(DeadLinkCount > 0 ? "warn" : "ok")">@DeadLinkCount</div>
-        </a>
-    </div>
-
-    <div class="grid-2">
-        <section class="panel">
-            <div class="panel-heading">
-                <h2>Active Tasks &amp; Reviews</h2>
-                <a class="ghost-button btn-sm" href="@WorkspaceUiFormatting.TabUrl(Workspace.Key, "tasks")">Open Tasks &rarr;</a>
+<main class="overview">
+    <header>
+        <nav aria-label="Overview views">
+            <a href="@Tab("overview")" aria-current="@(!_activity ? "page" : null)">Overview</a>
+            <a href="@(Tab("overview") + "&view=activity")" aria-current="@(_activity ? "page" : null)">Activity</a>
+        </nav>
+        <a class="setup" href="@Tab("setup")">MCP setup ↗</a>
+        <a class="action" href="@(Tab("tasks") + "&newTask=1")">＋ New Task</a>
+    </header>
+    @if (_activity)
+    {
+        <WorkspaceActivity Data="Data" Commits="_commits" Modified="_trees?.Count(t => t.Checkout.IsDirty)" Knowledge="Knowledge" />
+    }
+    else
+    {
+        var trees = (_trees ?? []).OrderByDescending(Attention).ToArray();
+        var issues = trees.Where(Attention).ToArray();
+        var total = _inbox.Count + issues.Length;
+        <div class="intro">
+            <div>
+                <h1>@Workspace.Name</h1>
+                <p>@(_inbox.Count == 0 ? "Inbox clear." : $"{_inbox.Count} pending in Inbox.")@(" ")
+                    @if (_trees is null) { <text>Checking Worktrees…</text> }
+                    else if (issues.Length > 0) { <text>@issues.Length @(issues.Length == 1 ? "Worktree needs" : "Worktrees need") attention.</text> }
+                </p>
             </div>
-            @if (Tasks.Count == 0)
+            @if (Primary is { } head)
             {
-                <p class="empty">No agent tasks yet. Create a task to coordinate worktrees, TTL leases, and cross-session reviews.</p>
-                <div class="form-actions">
-                    <a class="secondary-button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "tasks")}&newTask=1")">Create first task</a>
-                </div>
+                <a class="outline" title="@Workspace.RootPath" href="@Tab("worktrees")"><Glyph Name="branch" /><code>@(head.Branch ?? "HEAD") · @head.HeadSha?[..7]</code></a>
             }
-            else
-            {
-                <div class="task-list">
-                    @foreach (var task in Tasks.Take(6))
+        </div>
+        <div class="columns">
+            <div class="column">
+                <section>
+                    <h2>Needs attention <small>@total</small><a href="@Tab("inbox")">Inbox ↗</a></h2>
+                    @foreach (var item in _inbox.Take(4))
                     {
-                        <a class="task-list-row" href="@WorkspaceUiFormatting.TaskDetailUrl(Workspace.Key, task.TaskId)">
-                            <span class="state-pill state-@task.State">@TaskSignOffRules.FormatState(task.State)</span>
-                            <div class="task-list-main">
-                                <div class="task-list-title">@task.Title</div>
-                                <div class="task-list-sub">
-                                    <code>@task.TaskId</code>
-                                    <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(task.Priority)">P@(task.Priority)</span>
-                                    @if (!string.IsNullOrWhiteSpace(task.Worktree?.Branch))
-                                    {
-                                        <span class="branch-chip">@task.Worktree.Branch</span>
-                                    }
-                                    @if (task.HasExpiredLease)
-                                    {
-                                        <span class="status-pill danger">Lease expired</span>
-                                    }
-                                </div>
-                            </div>
+                        <a class="entry" href="@TaskDetailUrl(Workspace.Key, item.Task.TaskId)">
+                            <i class="gold"><Glyph Name="Review" /></i>
+                            <span><b>@item.Headline</b><small>@item.TypeLabel</small></span>Open →
                         </a>
                     }
-                </div>
-            }
-        </section>
-
-        <section class="panel">
-            <div class="panel-heading">
-                <h2>Knowledge Index</h2>
-                @if (Knowledge is not null)
-                {
-                    <span class="@WorkspaceUiFormatting.StatusClass(Knowledge.State)">@Knowledge.State</span>
-                }
+                    @foreach (var row in issues.Take(3))
+                    {
+                        <a class="entry" href="@Compare(row)">
+                            <i class="@(row.Checkout.IsDirty ? "gold" : "red")"><Glyph Name="@(row.Checkout.IsDirty ? "edit" : "branch")" /></i>
+                            <span><b>@(row.Checkout.IsDirty ? "Uncommitted changes" : $"{row.Ahead} ahead, {row.Behind} behind {Primary?.Branch ?? "primary HEAD"}")</b><small>@Branch(row)</small></span>
+                            <strong class="outline">@(row.Checkout.IsDirty ? "View Diff" : "Compare") →</strong>
+                        </a>
+                    }
+                    @if (total == 0)
+                    {
+                        <p>@(_trees is null ? "Checking local changes…" : "No pending items.")</p>
+                    }
+                    @if (issues.Length > 3) { <a href="@Tab("worktrees")">All Worktrees ↗</a> }
+                </section>
+                <section>
+                    <h2>Recent Tasks <a href="@Tab("tasks")">All Tasks ↗</a></h2>
+                    @foreach (var task in Data.Tasks.OrderByDescending(t => t.UpdatedAt).Take(3))
+                    {
+                        var done = task.State is TaskLeaseStates.Completed or TaskLeaseStates.Approved;
+                        <a class="entry" href="@TaskDetailUrl(Workspace.Key, task.TaskId)">
+                            <i class="@(done ? "mint" : "blue")"><Glyph Name="@(done ? "check" : "Review")" /></i>
+                            <span><b>@task.Title</b><small>@(task.Worktree?.Branch ?? task.TaskId) · @task.UpdatedAt.LocalDateTime.ToString("dd MMM HH:mm")</small></span>
+                            <strong class="@(done ? "mint" : "blue")">@TaskSignOffRules.FormatState(task.State)</strong>
+                        </a>
+                    }
+                    @if (Data.Tasks.Count == 0) { <p>No Tasks yet.</p> }
+                </section>
+                <section>
+                    <h2>Latest commits
+                        @if (_commits?.Count > 3) { <button @onclick="() => _more = !_more">@(_more ? "Show less" : "Show more")</button> }
+                    </h2>
+                    @foreach (var commit in (_commits ?? []).Take(_more ? 10 : 3))
+                    {
+                        <a class="entry compact" href="@DiffUrl(Workspace.Key, commit: commit.Sha)">
+                            <code class="blue">@commit.Sha[..7]</code><span>@commit.Subject</span><time>@commit.CommittedAt?.LocalDateTime.ToString("dd MMM HH:mm")</time>
+                        </a>
+                    }
+                    @if (_commits is null || _commits.Count == 0) { <p>@(_commits is null ? "Loading commits…" : "No commits available.")</p> }
+                </section>
             </div>
-            @if (Knowledge is null)
-            {
-                <p class="empty">Knowledge index not loaded.</p>
-            }
-            else if (Knowledge.State != "indexed")
-            {
-                <p class="empty">@Knowledge.Reason</p>
-            }
-            else
-            {
-                <dl class="kv-grid">
-                    <dt>Validation</dt>
-                    <dd><span class="status-pill @(Knowledge.ValidationState == "ok" ? "ok" : "warn")">@Knowledge.ValidationState</span></dd>
-                    <dt>OKF Mode</dt>
-                    <dd>
-                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                            <span class="status-pill @(IsStrictValidation ? "ok" : "")">@(IsStrictValidation ? "Strict OKF" : "Plain Markdown")</span>
-                            <form method="post" action="@($"/workspaces/{Uri.EscapeDataString(Workspace.Key)}/knowledge/strict")" data-enhance="false" style="display:inline;">
-                                <AntiforgeryToken />
-                                <input type="hidden" name="strict" value="@(IsStrictValidation ? "false" : "true")" />
-                                <button type="submit" class="ghost-button btn-sm">@(IsStrictValidation ? "Switch to Plain Markdown" : "Enable Strict OKF")</button>
-                            </form>
-                            @if (!IsStrictValidation)
+            <div class="column">
+                <section>
+                    <h2>Worktrees <small>@(_trees?.Count.ToString() ?? "…")</small>
+                        @if (trees.Length > 3) { <button @onclick="() => _allTrees = !_allTrees">@(_allTrees ? "Show less" : "Show all")</button> }
+                    </h2>
+                    @if (trees.Length > 0)
+                    {
+                        <div class="segments">
+                            @foreach (var row in trees)
                             {
-                                <a class="ghost-button btn-sm" href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "overview")}&validateStrict=1")">Validate OKF</a>
+                                <em class="@(row.Checkout.IsDirty ? "gold" : Diverged(row) ? "red" : row.Checkout.StatusAvailable ? "mint" : "")" title="@Branch(row)"></em>
                             }
                         </div>
-                    </dd>
-                    <dt>Graph</dt>
-                    <dd>@Knowledge.DocumentCount documents, @Knowledge.EdgeCount edges</dd>
-                    <dt>Diagnostics</dt>
-                    <dd>@WorkspaceUiFormatting.DiagnosticCountLabel(Knowledge)</dd>
-                    <dt>Skills</dt>
-                    <dd>@Skills.Count indexed (MCP Skills)</dd>
-                    <dt>Index</dt>
-                    <dd><code>@Knowledge.IndexPath</code></dd>
-                </dl>
-
-                @if (Knowledge.Roots.Count > 0)
-                {
-                    <h3>Mounted Libraries</h3>
-                    <div class="list">
-                        @foreach (var library in Knowledge.Roots)
+                        <div class="legend"><span class="gold">@trees.Count(t => t.Checkout.IsDirty) modified</span>
+                            <span class="red">@trees.Count(Diverged) diverged</span>
+                            @if (_remote?.Snapshot is { } snapshot)
+                            {
+                                var open = trees.Select(t => RemoteSnapshot.Describe(t.Checkout, snapshot).Pull).Where(p => p?.State == "OPEN").Distinct().Count();
+                                <a class="blue" href="@(Tab("worktrees") + "&wtState=open-pr")" title="Matching Worktrees · checked @_remote.CheckedAt?.LocalDateTime">@open open @(open == 1 ? "PR" : "PRs")@(snapshot.MorePulls ? " (partial)" : "")@(_remote.Error is null ? "" : " (cached)")</a>
+                            }
+                            else if (_checking) { <small>Checking PRs…</small> }
+                            else { <small title="@_remote?.Error">PRs unavailable</small> }
+                        </div>
+                        @foreach (var row in trees.Take(_allTrees ? trees.Length : 3))
                         {
-                            <div class="row">
-                                <strong>@(library.Title ?? library.Key)</strong>
-                                <span class="muted">@library.Key &middot; @library.Visibility / @library.Access &middot; mount @WorkspaceUiFormatting.TextOrDash(library.Mount)</span>
-                                <code>@library.Path</code>
+                            var publication = RemoteSnapshot.Describe(row.Checkout, _remote?.Snapshot);
+                            <div class="entry compact">
+                                <Glyph Name="branch" Size="14" />
+                                <a class="branch" href="@Tab("worktrees")" title="@($"{Branch(row)} · {publication.Label}")">@Branch(row)</a>
+                                @if (publication.Pull is { } pr)
+                                {
+                                    <a class="blue" href="@publication.PullUrl" target="_blank" rel="noopener">@pr.Label #@pr.Number</a>
+                                }
+                                <strong class="@(row.Checkout.IsDirty ? "gold" : Diverged(row) ? "red" : "mint")">
+                                    @(!row.Checkout.StatusAvailable ? "Unavailable" : row.Checkout.IsDirty ? "Modified" : Diverged(row) ? "Diverged" : "Clean")
+                                </strong>
                             </div>
                         }
-                    </div>
-                }
-            }
-        </section>
-    </div>
-
-    @if (StrictValidation is not null)
-    {
-        <section class="panel">
-            <div class="panel-heading">
-                <h2>Strict OKF Validation (On Demand)</h2>
-                <span class="status-pill @(StrictValidation.ValidationState == "ok" ? "ok" : "warn")">@StrictValidation.ValidationState &middot; @StrictValidation.ErrorCount err / @StrictValidation.WarningCount warn</span>
-            </div>
-            @if (StrictValidation.Diagnostics.Count == 0)
-            {
-                <p class="empty">All documents pass strict OKF validation.</p>
-            }
-            else
-            {
-                <div class="list">
-                    @foreach (var diagnostic in StrictValidation.Diagnostics.Take(20))
-                    {
-                        <div class="row">
-                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                                <span class="@WorkspaceUiFormatting.SeverityClass(diagnostic.Severity)">@diagnostic.Severity</span>
-                                <strong>@diagnostic.Code</strong>
-                                <span class="muted">@WorkspaceUiFormatting.TextOrDash(diagnostic.RelativePath)</span>
-                            </div>
-                            <span>@diagnostic.Message</span>
-                        </div>
                     }
-                </div>
-            }
-        </section>
-    }
-
-    @if (Diagnostics.Count > 0)
-    {
-        <section class="panel">
-            <div class="panel-heading">
-                <h2>Knowledge Diagnostics</h2>
-                <span class="status-pill warn">@Diagnostics.Count shown</span>
-            </div>
-            <div class="list">
-                @foreach (var diagnostic in Diagnostics.Take(8))
-                {
-                    <div class="row">
-                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                            <span class="@WorkspaceUiFormatting.SeverityClass(diagnostic.Severity)">@diagnostic.Severity</span>
-                            <strong>@diagnostic.Code</strong>
-                            <span class="muted">@WorkspaceUiFormatting.TextOrDash(diagnostic.RelativePath)</span>
+                    else { <p>@(_trees is null ? "Loading Worktrees…" : "No Git checkouts available.")</p> }
+                </section>
+                <section>
+                    <h2>Knowledge <a href="@Tab("documents")">@Knowledge?.State ↗</a></h2>
+                    @if (Knowledge is { State: "indexed" } index)
+                    {
+                        var wiki = index.Documents.Count(d => d.Kind == "wiki");
+                        var skills = index.Documents.Count(d => d.Kind == "skill");
+                        var count = Math.Max(1, index.DocumentCount);
+                        <div class="knowledge">
+                            <div class="ring" style="--wiki:@(wiki * 100 / count)%;--skills:@((wiki + skills) * 100 / count)%">
+                                <div><b>@index.DocumentCount</b><small>documents</small></div>
+                            </div>
+                            <div>
+                                <p class="mint">Wiki <b>@wiki</b></p>
+                                <p class="blue">Skills <b>@skills</b></p>
+                                <p class="purple">Other <b>@(index.DocumentCount - wiki - skills)</b></p>
+                                <small>@index.EdgeCount links</small>
+                            </div>
                         </div>
-                        <span>@diagnostic.Message</span>
+                        <details open="@_validate">
+                            <summary><span class="@(index.ValidationState == "ok" ? "mint" : "gold")">@(index.ValidationState == "ok" ? "Validation passed" : index.ValidationState)</span> · Details</summary>
+                            <a href="@Tab("dead-links")">@_deadLinks dead links ↗</a>
+                            <p>@Workspace.RootPath</p>
+                            <dl>
+                                <dt>Validation</dt>
+                                <dd><span class="status-pill @(Knowledge.ValidationState == "ok" ? "ok" : "warn")">@Knowledge.ValidationState</span></dd>
+                                <dt>OKF Mode</dt>
+                                <dd>
+                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                        <span class="status-pill @(IsStrictValidation ? "ok" : "")">@(IsStrictValidation ? "Strict OKF" : "Plain Markdown")</span>
+                                        <form method="post" action="@($"/workspaces/{Uri.EscapeDataString(Workspace.Key)}/knowledge/strict")" data-enhance="false" style="display:inline;">
+                                            <AntiforgeryToken />
+                                            <input type="hidden" name="strict" value="@(IsStrictValidation ? "false" : "true")" />
+                                            <button type="submit">@(IsStrictValidation ? "Switch to Plain Markdown" : "Enable Strict OKF")</button>
+                                        </form>
+                                        @if (!IsStrictValidation)
+                                        {
+                                            <a href="@($"{WorkspaceUiFormatting.TabUrl(Workspace.Key, "overview")}&validateStrict=1")">Validate OKF</a>
+                                        }
+                                    </div>
+                                </dd>
+                                <dt>Graph</dt>
+                                <dd>@Knowledge.DocumentCount documents, @Knowledge.EdgeCount edges</dd>
+                                <dt>Diagnostics</dt>
+                                <dd>@WorkspaceUiFormatting.DiagnosticCountLabel(Knowledge)</dd>
+                                <dt>Index</dt>
+                                <dd><code>@Knowledge.IndexPath</code></dd>
+                            </dl>
+                            @foreach (var root in index.Roots) { <p>@root.Key · @root.Path</p> }
+                            @if (StrictValidation is { } strict) { <p>Strict OKF · @strict.ValidationState · @strict.ErrorCount errors · @strict.WarningCount warnings</p> }
+                            @foreach (var diagnostic in (StrictValidation?.Diagnostics ?? index.DiagnosticPreview).Take(20))
+                            {
+                                <p>@diagnostic.Severity · @diagnostic.Code · @diagnostic.RelativePath @diagnostic.Message</p>
+                            }
+                        </details>
+                    }
+                    else { <p>@(_indexError ?? Knowledge?.Reason ?? (Knowledge is null ? "Loading index…" : Knowledge.State))</p> }
+                    <a class="reindex" href="@(Tab("overview") + "&refresh=1")">Reindex</a>
+                </section>
+                <section>
+                    <h2>Task queue <a href="@Tab("inbox")">Inbox ↗</a></h2>
+                    <div class="queue">
+                        @foreach (var (label, state, count) in new[] { ("Open", TaskLeaseStates.Open, Data.Counts.OpenCount), ("In progress", TaskLeaseStates.InProgress, Data.Counts.InProgressCount), ("In review", TaskLeaseStates.AwaitingReview, Data.Counts.AwaitingReviewCount) })
+                        {
+                            <a href="@TaskFilterUrl(Workspace.Key, state)"><b>@count</b><small>@label</small></a>
+                        }
                     </div>
-                }
+                </section>
             </div>
-        </section>
+        </div>
     }
-</div>
-
-@code {
-    [Parameter, EditorRequired]
-    public WorkspaceRecord Workspace { get; set; } = default!;
-
-    [Parameter, EditorRequired]
-    public WorkspaceTaskCounts Counts { get; set; } = default!;
-
-    [Parameter, EditorRequired]
-    public IReadOnlyList<AgentTask> Tasks { get; set; } = [];
-
-    [Parameter]
-    public KnowledgeIndexSummary? Knowledge { get; set; }
-
-    [Parameter]
-    public IReadOnlyList<KnowledgeDiagnostic> Diagnostics { get; set; } = [];
-
-    [Parameter]
-    public KnowledgeValidationResult? StrictValidation { get; set; }
-
-    [Parameter]
-    public IReadOnlyList<WorkspaceSkillSummary> Skills { get; set; } = [];
-
-    [Parameter]
-    public int DeadLinkCount { get; set; }
-
-    private bool IsStrictValidation => Workspace.Knowledge?.StrictValidation ?? false;
-}
+</main>

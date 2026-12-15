@@ -1,0 +1,34 @@
+.chart { margin: 24px 0 }
+.line, .legend, .axis, .filters, .event { display: flex; align-items: center; gap: 12px }
+.line { justify-content: space-between; flex-wrap: wrap; margin: 10px 0 }
+.filters { gap: 3px }
+.filters button { border-radius: 7px; padding: 7px 10px; font-size: 13px }
+.filters button[aria-pressed=true] { background: var(--hover) }
+.legend { font-size: 13px; flex-wrap: wrap }
+.bars, .axis { display: grid; grid-template-columns: repeat(48, minmax(0,1fr)); gap: 3px }
+.bars { height: 128px; background: repeating-linear-gradient(transparent 0 39px,var(--line) 39px 40px); margin: 12px 0 5px }
+.bars button { display: flex; align-items: end; padding: 0; border-radius: 0 }
+.bars button:disabled { cursor: default; background: none }
+.bars i { background: linear-gradient(to top,var(--cyan) var(--share),var(--accent) var(--share)); width: 100%; min-height: 3px; border-radius: 4px 4px 0 0 }
+.bars button:disabled i { background: var(--line) }
+.bars button[aria-pressed=true] { outline: 1px solid var(--ink) }
+.axis { grid-template-columns: repeat(4,1fr); font-family: var(--mono) }
+.event { width: 100%; padding: 12px 10px; border-left: 2px solid transparent; border-radius: 8px; text-align: left; font-size: 13px }
+.event[aria-pressed=true] { background: var(--soft); border-color: var(--accent) }
+.event span { flex: 1; min-width: 0 }
+.event small { display: block; margin-top: 4px }
+.event i { border-radius: 50%; padding: 6px; border: 1px solid var(--line); background: var(--panel) }
+.columns > .column { position: sticky; align-self: start; top: 24px }
+.column section h2 { font-size: 18px; margin: 10px 0 16px }
+.column section a:not(.action), .files { display: block; border-top: 1px solid var(--line); padding: 10px 0; font-size: 13px }
+.column section p, .files, .action { margin-top: 12px }
+.column section p { margin-bottom: 12px }
+@media(max-width:1150px) {
+    .columns > .column { grid-row: 1; position: static }
+    .column section + section { display: none }
+}
+@media(max-width:600px) {
+    .bars { gap: 1px }
+    .event code, .event i { display: none }
+}
+.file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }

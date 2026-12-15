@@ -13,6 +13,26 @@ namespace Cyberdyne.Tests;
 public sealed class GitRepoInspectorTests
 {
     [Fact]
+    public async Task OverviewHistorySkipsMergesAndReturnsBoundedFullCommitIds()
+    {
+        using var repo = TempGitRepo.Create();
+        repo.WriteFile("base.txt", "initial");
+        repo.CommitAll("initial");
+        var branch = repo.RunGit("branch", "--show-current").Trim();
+        repo.RunGit("checkout", "-b", "topic");
+        repo.WriteFile("topic.txt", "topic");
+        var topic = repo.CommitAll("topic");
+        repo.RunGit("checkout", branch);
+        repo.RunGit("merge", "--no-ff", "topic", "-m", "merge");
+        var git = new GitRepoInspector();
+        var latest = Assert.Single(await git.GetRecentActivityAsync(repo.Root, 1));
+        Assert.Equal(topic, latest.Sha);
+        Assert.Equal("topic", latest.Subject);
+        Assert.NotNull(latest.CommittedAt);
+        Assert.Equal("merge", Assert.Single((await git.GetOverviewAsync(repo.Root, 1)).RecentCommits).Subject);
+    }
+
+    [Fact]
     public async Task GetDiffAsync_DiffsCommitsBranchesWorkingTreeAndFiltersPaths()
     {
         using var repo = TempGitRepo.Create();

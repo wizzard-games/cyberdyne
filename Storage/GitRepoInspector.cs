@@ -504,14 +504,25 @@ public sealed class GitRepoInspector
         return refs;
     }
 
+    public async Task<IReadOnlyList<GitRefSummary>> GetRecentActivityAsync(
+        string workspaceRootPath, int limit, CancellationToken cancellationToken = default)
+    {
+        var repo = GitWorktreeResolver.Resolve(workspaceRootPath);
+        return repo is null ? [] : await ListRecentCommitsAsync(
+            repo.MainRepoRoot, Math.Clamp(limit, 1, 100), cancellationToken, excludeMerges: true);
+    }
+
     private async Task<IReadOnlyList<GitRefSummary>> ListRecentCommitsAsync(
         string repoRoot,
         int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool excludeMerges = false)
     {
         var result = await RunGitAsync(
             repoRoot,
-            ["log", $"-n{limit}", "--format=%h%x09%cI%x09%s"],
+            excludeMerges
+                ? ["log", $"-n{limit}", "--no-merges", "--date-order", "--format=%H%x09%cI%x09%s", "--"]
+                : ["log", $"-n{limit}", "--format=%h%x09%cI%x09%s"],
             cancellationToken);
 
         if (!result.Ok)
