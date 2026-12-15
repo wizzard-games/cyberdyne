@@ -26,6 +26,7 @@ public partial class Home
     private string Tab = "", Filter = "", MailSearch = "", Preferred = "";
     private string? Last, Problem, ReturnUrl;
     private bool Compact, DirectoryPage;
+    private bool Overview => Tab == "overview";
     private bool Worktrees => Tab == "worktrees";
     private bool Diff => Tab == "diff";
     private bool Inbox => Tab == "inbox";
@@ -55,7 +56,7 @@ public partial class Home
     ];
     private static readonly (string,string)[] Links =
     [
-        ("overview","Overview"),("tasks","Tasks"),("assets","Assets"),
+        ("assets","Assets"),
         ("suggestions","Suggestions"),("tags","Tags"),("dead-links","Dead links"),("setup","MCP setup")
     ];
     private static readonly string[] Icons = ["layers","triangle","hex","orbit"];
@@ -99,7 +100,7 @@ public partial class Home
         var tab=isDiffRoute ? "diff" : Section ?? (key is not null?"overview":directory?"directory":"inbox");
         if (key is null && tab is not ("portfolio" or "directory")) tab="inbox";
         var portfolio=PortfolioData;
-        if (portfolio is null || tab=="inbox" || key!=Current?.Key)
+        if (portfolio is null || tab=="inbox" || (tab=="overview" && !Overview) || key!=Current?.Key)
             portfolio=await Rollups.GetPortfolioRollupAsync();
         if (request!=generation) return;
         PortfolioData=portfolio;

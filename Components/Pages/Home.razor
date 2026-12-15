@@ -52,7 +52,9 @@
             </div>
         </div>
         <nav aria-label="Main">
+            <a href="@WorkspaceLink("overview")" title="Overview" aria-label="Overview" data-page="Overview" aria-current="@(Overview ? "page" : null)"><Glyph Name="overview" /><span>Overview</span></a>
             <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
+            <a href="@WorkspaceLink("tasks")" title="Tasks" aria-label="Tasks" data-page="Tasks" aria-current="@(Tab == "tasks" ? "page" : null)"><Glyph Name="Review" /><span>Tasks</span></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
             <a href="@WorkspaceLink("worktrees")" title="Worktrees" aria-label="Worktrees" data-page="Worktrees" aria-current="@(Worktrees ? "page" : null)"><Glyph Name="branch" /><span>Worktrees</span></a>
@@ -98,7 +100,7 @@
         }
     </aside>
     <div class="mail-main">
-        @if (!Diff && !Worktrees)
+        @if (!Diff && !Worktrees && !Overview)
         {
             <header class="bar top">
                 <div class="tools">
@@ -118,6 +120,10 @@
         @if (Problem is not null)
         {
             <div role="alert" class="warning">@Problem</div>
+        }
+        else if (Overview && Current is not null)
+        {
+            <WorkspaceOverviewTab @key="Nav.Uri" Data="PortfolioData.Workspaces.First(w => w.Workspace == Current)" />
         }
         else if (Worktrees && Current is not null)
         {

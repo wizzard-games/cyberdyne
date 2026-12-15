@@ -637,9 +637,9 @@ input{width:100%}
     .shell-side nav a svg{display:block}
 }
 
-.shell-side nav [data-page=Worktrees]{--nav-tone:var(--accent)}
+.shell-side nav :is([data-page=Overview],[data-page=Tasks],[data-page=Worktrees]){--nav-tone:var(--accent)}
 .worktrees-shell .mail-main{height:100dvh;background:var(--bg)}
-.worktrees-shell{--pr-merged:#c4a1ff;--mint:#60d4ad;--gold:#efbc71}
+.worktrees-shell,.overview{--pr-merged:#c4a1ff;--mint:#60d4ad;--gold:#efbc71}
 @media(max-width:760px){
     .worktrees-shell .mail-main{height:calc(100dvh - var(--brand-height))}
 }
