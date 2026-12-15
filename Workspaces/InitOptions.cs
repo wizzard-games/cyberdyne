@@ -16,7 +16,8 @@ public sealed record InitOptions(
     IReadOnlyList<SharedLibrary> SharedLibraries,
     string? DataRootOverride,
     string? SkillsLibrary,
-    string? BaseUrl = null)
+    string? BaseUrl = null,
+    bool ClaudeDesktop = false)
 {
     public const string CentralDataRoot = "central";
     public const string LocalDataRoot = "local";
@@ -73,7 +74,8 @@ public sealed record InitOptions(
             sharedLibraries,
             string.IsNullOrWhiteSpace(dataRoot) ? null : dataRoot,
             string.IsNullOrWhiteSpace(skillsLibrary) ? null : skillsLibrary,
-            string.IsNullOrWhiteSpace(baseUrl) ? null : baseUrl);
+            string.IsNullOrWhiteSpace(baseUrl) ? null : baseUrl,
+            args.Skip(offset).Contains("--claude-desktop", StringComparer.OrdinalIgnoreCase));
     }
 
     public static string? ResolveProjectDirectory(IReadOnlyList<string> args)
