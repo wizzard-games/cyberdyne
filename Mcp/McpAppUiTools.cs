@@ -43,7 +43,7 @@ public sealed class McpAppUiTools
                         : $"Cyberdyne Tasks: showing '{selectedTask.TaskId}' ({selectedTask.Title}, {selectedTask.State}) out of {summaries.Length} tasks."
                 }
             ],
-            StructuredContent = McpAppAssets.BuildTaskPayload("board", workspaceKey, selectedTask, summaries)
+            StructuredContent = McpAppAssets.BuildTaskPayload("board", workspaceKey, selectedTask, summaries, webBaseUrl: workspaceContext.GetWebBaseUrl())
         };
     }
 

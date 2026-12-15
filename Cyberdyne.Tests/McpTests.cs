@@ -4,6 +4,7 @@ using System.Text.Json;
 using Cyberdyne.Mcp;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
+using Microsoft.AspNetCore.Http;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -481,5 +482,21 @@ public sealed class McpTests
 
         Assert.Contains(detailUri, received);
         Assert.Contains(ResourceChangeNotifier.TasksBoardUri, received);
+    }
+
+    [Fact]
+    public async Task TasksUiPayloadCarriesTheWebBaseUrlTheClientUsed()
+    {
+        using var temp = TestDataRoot.Create();
+        var tasks = temp.CreateTaskLeaseStore();
+        await tasks.CreateTaskAsync("cyberdyne", "Open me", "Linked from the MCP App view", priority: 0);
+        var http = TestHttpContext.RouteContext("cyberdyne");
+        http.Request.Scheme = "http";
+        http.Request.Host = new HostString("localhost", 9003);
+        var context = new McpWorkspaceContext(new FixedHttpContextAccessor(http));
+
+        var board = await McpAppUiTools.cyberdyne_tasks_ui(tasks, context, CancellationToken.None);
+
+        Assert.Equal("http://localhost:9003", board.StructuredContent!.Value.GetProperty("webBaseUrl").GetString());
     }
 }

@@ -95,7 +95,7 @@ public sealed class TaskWorkflowTools
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = JsonSerializer.Serialize(task, CyberdyneJson.Indented) }],
-            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, task)
+            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, task, webBaseUrl: workspaceContext.GetWebBaseUrl())
         };
     }
 
