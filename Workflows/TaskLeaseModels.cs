@@ -45,6 +45,36 @@ public sealed record AgentTaskEvent(
     JsonElement Payload,
     DateTimeOffset CreatedAt);
 
+/// <summary>
+/// Who created or claimed a Task. <c>Harness</c> is the MCP client that made the call, such as
+/// <c>codex</c>, or the prefix of a <c>harness:worktree</c> actor id on an event that did not record it.
+/// </summary>
+public sealed record TaskAgent(string? Harness, string? ActorId)
+{
+    public string Label => Harness ?? ActorId ?? "unknown";
+
+    internal static TaskAgent? FromEvent(AgentTaskEvent? taskEvent)
+    {
+        if (taskEvent is null)
+        {
+            return null;
+        }
+
+        var harness = taskEvent.Payload.ValueKind == JsonValueKind.Object
+            && taskEvent.Payload.TryGetProperty("harness", out var value)
+                ? value.GetString()
+                : null;
+        if (harness is null && taskEvent.ActorId?.Split(':') is [{ Length: > 0 } prefix, _, ..])
+        {
+            harness = prefix;
+        }
+
+        return harness is null && taskEvent.ActorId is null
+            ? null
+            : new TaskAgent(harness, taskEvent.ActorId);
+    }
+}
+
 public sealed record AgentTask(
     string WorkspaceKey,
     string TaskId,
@@ -66,6 +96,13 @@ public sealed record AgentTask(
     public bool HasExpiredLease => Lease is not null && Lease.IsExpired;
     public int OpenRequestCount => Requests.Count(r => r.IsOpen);
     public bool NeedsInput => OpenRequestCount > 0;
+
+    public TaskAgent? CreatedBy => TaskAgent.FromEvent(Events.FirstOrDefault(e => e.Action == "task_create"));
+
+    /// <summary>The last agent to claim the Task. It outlives the lease, until a release makes the Task open again.</summary>
+    public TaskAgent? ClaimedBy => State == TaskLeaseStates.Open
+        ? null
+        : TaskAgent.FromEvent(Events.LastOrDefault(e => e.Action is "task_claim" or "lease_takeover"));
 }
 
 /// <summary>
@@ -84,7 +121,9 @@ public sealed record AgentTaskSummary(
     string? WorktreePath,
     int AttachmentCount,
     DateTimeOffset UpdatedAt,
-    int OpenRequestCount = 0)
+    int OpenRequestCount = 0,
+    string? CreatedBy = null,
+    string? ClaimedBy = null)
 {
     public string Resource => TaskLeaseValidation.TaskResourceUri(TaskId);
 
@@ -102,7 +141,9 @@ public sealed record AgentTaskSummary(
             task.Worktree?.Path,
             task.Attachments.Count,
             task.UpdatedAt,
-            task.OpenRequestCount);
+            task.OpenRequestCount,
+            task.CreatedBy?.Label,
+            task.ClaimedBy?.Label);
 }
 
 /// <summary>A lease without its token: holders get the token from <c>task_claim</c>, never from a list.</summary>
@@ -238,7 +279,8 @@ public sealed record ClaimTaskRequest(
     int? TtlSeconds = null,
     string? WorktreePath = null,
     string? Branch = null,
-    string? BaseSha = null);
+    string? BaseSha = null,
+    string? Harness = null);
 
 public sealed record SubmitReviewRequest(
     string WorkspaceKey,

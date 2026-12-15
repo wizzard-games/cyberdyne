@@ -45,7 +45,8 @@ public sealed class TaskWorkflowTools
         int priority = 0,
         string? requiredAgentKey = null,
         string? taskId = null,
-        [Description("Who creates the Task, recorded in its history: <harness>:<worktree folder>, such as claude-code:init-cleanup.")] string? actorId = null)
+        [Description("Optional. Who creates the Task, as <harness>:<worktree folder>, such as claude-code:init-cleanup. The server already records the harness from the MCP call.")] string? actorId = null,
+        McpServer? server = null)
     {
         var task = await tasks.CreateTaskAsync(
             workspaceContext.GetWorkspaceKey(),
@@ -55,13 +56,14 @@ public sealed class TaskWorkflowTools
             requiredAgentKey,
             taskId,
             actorId,
+            workspaceContext.GetHarness(server),
             cancellationToken);
         return JsonSerializer.Serialize(task, CyberdyneJson.Indented);
     }
 
     [McpServerTool(ReadOnly = true)]
     [McpAppUi(ResourceUri = McpAppAssets.TaskAppUri)]
-    [Description("Lists workspace tasks as short summaries: state, priority, live lease status, and bound worktree/branch. Filter by state, agentKey, or expiredLeasesOnly. Use task_get for the description, review packet, attachments, and event history.")]
+    [Description("Lists workspace tasks as short summaries: state, priority, live lease status, the agent that created and claimed each one, and bound worktree/branch. Filter by state, agentKey, or expiredLeasesOnly. Use task_get for the description, review packet, attachments, and event history.")]
     public static async Task<CallToolResult> task_list(
         TaskLeaseStore tasks,
         McpWorkspaceContext workspaceContext,
@@ -110,25 +112,29 @@ public sealed class TaskWorkflowTools
     [Description("Atomically claims an open, changes_requested, or lease-expired task with a TTL lease and binds it to an optional git worktree/branch. Enforces exclusive worktree/branch leases and required agent keys.")]
     public static async Task<string> task_claim(
         string taskId,
-        string actorId,
         TaskLeaseStore tasks,
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
+        [Description("Optional. Who claims the Task. Defaults to <harness>:<worktree folder>, with the harness taken from the MCP call.")] string? actorId = null,
         int? ttlSeconds = null,
         string? worktreePath = null,
         string? branch = null,
         string? baseSha = null,
-        string? agentKey = null)
+        [Description("The role that the Task requires, when it has a requiredAgentKey. Not your identity.")] string? agentKey = null,
+        McpServer? server = null)
     {
+        var harness = workspaceContext.GetHarness(server);
         var result = await tasks.ClaimTaskAsync(
-            workspaceContext.GetWorkspaceKey(),
-            taskId,
-            actorId,
-            agentKey,
-            ttlSeconds,
-            worktreePath,
-            branch,
-            baseSha,
+            new ClaimTaskRequest(
+                workspaceContext.GetWorkspaceKey(),
+                taskId,
+                string.IsNullOrWhiteSpace(actorId) ? HarnessIdentity.DefaultActorId(harness, worktreePath) ?? "" : actorId,
+                agentKey,
+                ttlSeconds,
+                worktreePath,
+                branch,
+                baseSha,
+                harness),
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }

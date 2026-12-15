@@ -77,6 +77,12 @@ export interface AgentTaskEvent {
   createdAt: string;
 }
 
+export interface TaskAgent {
+  harness?: string | null;
+  actorId?: string | null;
+  label: string;
+}
+
 export interface AgentTask {
   workspaceKey: string;
   taskId: string;
@@ -97,6 +103,8 @@ export interface AgentTask {
   hasExpiredLease?: boolean;
   openRequestCount?: number;
   needsInput?: boolean;
+  createdBy?: TaskAgent | null;
+  claimedBy?: TaskAgent | null;
 }
 
 export interface AgentTaskSummary {
@@ -112,6 +120,8 @@ export interface AgentTaskSummary {
   updatedAt: string;
   openRequestCount?: number;
   resource?: string;
+  createdBy?: string | null;
+  claimedBy?: string | null;
 }
 
 export interface TaskUiPayload {

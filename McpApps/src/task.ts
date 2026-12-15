@@ -1,4 +1,4 @@
-import { taskCard, taskList } from './inline';
+import { agentName, taskCard, taskList } from './inline';
 import { App } from '@modelcontextprotocol/ext-apps';
 import {
   applyHostContext,
@@ -478,6 +478,8 @@ function renderTaskDetail(task: AgentTask): HTMLElement {
   const metaEl = el(
     'div',
     { class: 'meta-grid' },
+    el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Created by'), el('span', { class: 'meta-value', title: task.createdBy?.actorId ?? '' }, task.createdBy ? agentName(task.createdBy) : '—')),
+    el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Claimed by'), el('span', { class: 'meta-value', title: task.claimedBy?.actorId ?? '' }, task.claimedBy ? agentName(task.claimedBy) : '—')),
     el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Lease'), el('span', { class: 'meta-value' }, leaseText)),
     el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Branch'), el('span', { class: 'meta-value mono', title: task.worktree?.branch ?? '' }, task.worktree?.branch || '—')),
     el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Worktree'), el('span', { class: 'meta-value mono', title: task.worktree?.path ?? '' }, task.worktree?.path || '—')),

@@ -626,6 +626,23 @@ textarea {
     color: var(--badge-agent-text);
 }
 
+.agent-icon {
+    width: 18px;
+    height: 18px;
+    vertical-align: middle;
+}
+
+.agent-by {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.agent-by .agent-icon {
+    width: 14px;
+    height: 14px;
+}
+
 .badge.tag {
     background: var(--badge-tag-bg);
     color: var(--badge-tag-text);
