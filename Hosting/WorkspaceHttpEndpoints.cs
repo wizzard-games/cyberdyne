@@ -1,8 +1,10 @@
+using System.Text.Json;
 using Cyberdyne.Knowledge;
 using Cyberdyne.Logging;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Cyberdyne.Hosting;
@@ -41,6 +43,8 @@ public static class WorkspaceHttpEndpoints
 
         app.MapGet("/workspaces/{workspaceKey}/tasks/{taskId}/attachments/{attachmentId}", GetTaskAttachmentAsync);
         app.MapGet(TaskWaitPath, WaitForTaskAsync);
+        app.MapGet(WorkspaceEventsWaitPath, WaitForWorkspaceEventsAsync);
+        app.MapGet(WorkspaceEventsStreamPath, StreamWorkspaceEventsAsync);
         app.MapGet("/diagnostics/mcp", GetMcpDiagnostics);
         app.MapGet("/diagnostics/logs", GetDiagnosticsLogs);
 
@@ -49,6 +53,12 @@ public static class WorkspaceHttpEndpoints
 
     /// <summary>The long poll behind <c>cyberdyne task wait</c>; the same wait as the <c>task_wait</c> MCP tool.</summary>
     public const string TaskWaitPath = "/workspaces/{workspaceKey}/tasks/{taskId}/wait";
+
+    /// <summary>The long poll behind <c>cyberdyne wait</c> for extensible workspace events.</summary>
+    public const string WorkspaceEventsWaitPath = "/workspaces/{workspaceKey}/events/wait";
+
+    /// <summary>The Server-Sent Events stream behind <c>cyberdyne watch</c> and Antigravity sidecars.</summary>
+    public const string WorkspaceEventsStreamPath = "/workspaces/{workspaceKey}/events";
 
     public static string TasksTabUrl(string workspaceKey, string taskId) =>
         $"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab=tasks&taskId={Uri.EscapeDataString(taskId)}";
@@ -283,6 +293,122 @@ public static class WorkspaceHttpEndpoints
             TimeSpan.FromSeconds(timeoutSeconds ?? TaskLeaseStore.DefaultWaitSeconds),
             cancellationToken);
         return TypedResults.Json(result, CyberdyneJson.Indented);
+    }
+
+    private static async Task<Results<JsonHttpResult<WorkspaceEventBatch>, NotFound>> WaitForWorkspaceEventsAsync(
+        string workspaceKey,
+        TaskLeaseStore tasks,
+        CancellationToken cancellationToken,
+        long? after = null,
+        string? events = null,
+        string? taskId = null,
+        string? state = null,
+        string? agentKey = null,
+        string? excludeActor = null,
+        int? timeoutSeconds = null,
+        int? limit = null)
+    {
+        if (!WorkspaceKeys.IsValid(workspaceKey))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var filter = new WorkspaceEventFilter(
+            WorkspaceEventFilter.ParsePatterns(events),
+            taskId,
+            state,
+            agentKey,
+            excludeActor);
+
+        var batch = await tasks.WaitForEventsAsync(
+            workspaceKey,
+            filter,
+            after,
+            TimeSpan.FromSeconds(timeoutSeconds ?? TaskLeaseStore.DefaultWaitSeconds),
+            limit ?? TaskLeaseStore.DefaultEventBatchSize,
+            cancellationToken);
+        return TypedResults.Json(batch, CyberdyneJson.Indented);
+    }
+
+    private static async Task StreamWorkspaceEventsAsync(
+        string workspaceKey,
+        HttpContext httpContext,
+        TaskLeaseStore tasks,
+        CancellationToken cancellationToken,
+        long? after = null,
+        string? events = null,
+        string? taskId = null,
+        string? state = null,
+        string? agentKey = null,
+        string? excludeActor = null)
+    {
+        if (!WorkspaceKeys.IsValid(workspaceKey))
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        long? startingCursor = after;
+        if (startingCursor is null
+            && httpContext.Request.Headers.TryGetValue("Last-Event-ID", out var lastIdHeader)
+            && long.TryParse(lastIdHeader.ToString().Trim(), out var parsedLastId)
+            && parsedLastId >= 0)
+        {
+            startingCursor = parsedLastId;
+        }
+
+        var filter = new WorkspaceEventFilter(
+            WorkspaceEventFilter.ParsePatterns(events),
+            taskId,
+            state,
+            agentKey,
+            excludeActor);
+
+        httpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        httpContext.Response.Headers.CacheControl = "no-cache";
+        httpContext.Response.Headers.Connection = "keep-alive";
+        httpContext.Response.ContentType = "text/event-stream; charset=utf-8";
+
+        var cursor = startingCursor ?? await tasks.GetLatestEventCursorAsync(workspaceKey, cancellationToken);
+        try
+        {
+            await httpContext.Response.WriteAsync($": connected cursor={cursor}\n\n", cancellationToken);
+            await httpContext.Response.Body.FlushAsync(cancellationToken);
+
+            var keepaliveInterval = TimeSpan.FromSeconds(20);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var batch = await tasks.WaitForEventsAsync(
+                    workspaceKey,
+                    filter,
+                    cursor,
+                    keepaliveInterval,
+                    TaskLeaseStore.DefaultEventBatchSize,
+                    cancellationToken);
+
+                cursor = batch.Cursor;
+                if (batch.Matched)
+                {
+                    foreach (var ev in batch.Events)
+                    {
+                        var json = JsonSerializer.Serialize(ev, CyberdyneJson.Compact);
+                        await httpContext.Response.WriteAsync(
+                            $"id: {ev.Cursor}\nevent: {ev.Type}\ndata: {json}\n\n",
+                            cancellationToken);
+                    }
+                }
+                else
+                {
+                    await httpContext.Response.WriteAsync(": keepalive\n\n", cancellationToken);
+                }
+
+                await httpContext.Response.Body.FlushAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal client disconnect.
+        }
     }
 
     private static async Task<Results<RedirectHttpResult, NotFound, BadRequest<string>>> UploadTaskAttachmentsAsync(

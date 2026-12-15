@@ -25,6 +25,24 @@ if (TaskWaitCommand.IsTaskWaitCommand(args))
     return;
 }
 
+if (EventWaitCommand.IsWaitCommand(args))
+{
+    Environment.ExitCode = await EventWaitCommand.RunWaitAsync(args, Console.Out, Console.Error, Environment.CurrentDirectory);
+    return;
+}
+
+if (EventWaitCommand.IsWatchCommand(args))
+{
+    Environment.ExitCode = await EventWaitCommand.RunWatchAsync(args, Console.Out, Console.Error, Environment.CurrentDirectory);
+    return;
+}
+
+if (AntigravitySidecarCommand.IsAntigravityCommand(args))
+{
+    Environment.ExitCode = await AntigravitySidecarCommand.RunAsync(args, Console.Out, Console.Error, Environment.CurrentDirectory);
+    return;
+}
+
 if (TrayCommandOptions.IsTrayCommand(args))
 {
     Environment.ExitCode = await CliHost.RunTrayAsync(args, RunWebAsync);

@@ -102,14 +102,22 @@ public static partial class TaskWaitCommand
     /// Takes the workspace key and app URL from the options, then <c>CYBERDYNE_BASE_URL</c>, then the
     /// Cyberdyne URL in the nearest <c>.mcp.json</c> (written by <c>cyberdyne init</c>), then the default.
     /// </summary>
-    public static TaskWaitTarget ResolveTarget(TaskWaitOptions options, string currentDirectory, string? baseUrlFromEnvironment)
+    public static TaskWaitTarget ResolveTarget(TaskWaitOptions options, string currentDirectory, string? baseUrlFromEnvironment) =>
+        ResolveTarget(options.WorkspaceKey, options.BaseUrl, currentDirectory, baseUrlFromEnvironment);
+
+    public static TaskWaitTarget ResolveTarget(
+        string? workspaceKeyOption,
+        string? baseUrlOption,
+        string currentDirectory,
+        string? baseUrlFromEnvironment)
     {
-        var fromConfig = FindMcpEndpoint(currentDirectory);
-        var workspaceKey = options.WorkspaceKey
+        var needsConfig = workspaceKeyOption is null || (baseUrlOption is null && baseUrlFromEnvironment is null);
+        var fromConfig = needsConfig ? FindMcpEndpoint(currentDirectory) : null;
+        var workspaceKey = workspaceKeyOption
             ?? fromConfig?.WorkspaceKey
             ?? throw new ArgumentException("No workspace key: pass --workspace, or run inside a repo whose .mcp.json points at Cyberdyne.");
 
-        var baseUrl = options.BaseUrl ?? baseUrlFromEnvironment ?? fromConfig?.Origin;
+        var baseUrl = baseUrlOption ?? baseUrlFromEnvironment ?? fromConfig?.Origin;
         var endpoint = new CyberdyneEndpointOptions(baseUrl);
         return new TaskWaitTarget(workspaceKey, endpoint.GetBaseUri(CyberdyneEndpointOptions.DefaultBaseUrl));
     }
@@ -142,9 +150,9 @@ public static partial class TaskWaitCommand
                     }
                 }
             }
-            catch (JsonException)
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
-                // A broken .mcp.json is not ours to fix; keep looking upward.
+                // A broken or unreadable .mcp.json is not ours to fix; keep looking upward.
             }
         }
 
