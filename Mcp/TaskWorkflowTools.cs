@@ -60,8 +60,9 @@ public sealed class TaskWorkflowTools
     }
 
     [McpServerTool(ReadOnly = true)]
+    [McpAppUi(ResourceUri = McpAppAssets.TaskAppUri)]
     [Description("Lists workspace tasks as short summaries: state, priority, live lease status, and bound worktree/branch. Filter by state, agentKey, or expiredLeasesOnly. Use task_get for the description, review packet, attachments, and event history.")]
-    public static async Task<string> task_list(
+    public static async Task<CallToolResult> task_list(
         TaskLeaseStore tasks,
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
@@ -77,7 +78,13 @@ public sealed class TaskWorkflowTools
             expiredLeasesOnly,
             take,
             cancellationToken);
-        return JsonSerializer.Serialize(list.Select(AgentTaskSummary.Create).ToArray(), CyberdyneJson.Compact);
+        var summaries = list.Select(AgentTaskSummary.Create).ToArray();
+        return new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(summaries, CyberdyneJson.Compact) }],
+            StructuredContent = McpAppAssets.BuildTaskPayload("list", workspaceContext.GetWorkspaceKey(), null, summaries,
+                webBaseUrl: workspaceContext.GetWebBaseUrl())
+        };
     }
 
     [McpServerTool(ReadOnly = true)]

@@ -137,7 +137,11 @@ public sealed class WorkflowsTests
         await TaskWorkflowTools.task_review(taskId, "chatgpt-reviewer", "accept", tasks, context, CancellationToken.None, note: "Looks good.");
         await TaskWorkflowTools.task_complete(taskId, "human", tasks, context, CancellationToken.None, mergeCommit: "ddd444");
 
-        var listJson = await TaskWorkflowTools.task_list(tasks, context, CancellationToken.None);
+        var listResult = await TaskWorkflowTools.task_list(tasks, context, CancellationToken.None);
+        var listJson = ((TextContentBlock)listResult.Content[0]).Text;
+        var inlineList = listResult.StructuredContent!.Value;
+        Assert.Equal("list", inlineList.GetProperty("mode").GetString());
+        Assert.Equal(listJson, inlineList.GetProperty("tasks").GetRawText());
         using var listDoc = JsonDocument.Parse(listJson);
         var listed = listDoc.RootElement.EnumerateArray().Single();
         Assert.Equal(taskId, listed.GetProperty("taskId").GetString());

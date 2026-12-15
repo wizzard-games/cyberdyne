@@ -383,6 +383,10 @@ public sealed class McpTests
             .GetCustomAttribute<McpAppUiAttribute>();
         Assert.Equal(McpAppAssets.TaskAppUri, taskGetUi?.ResourceUri);
 
+        var taskListUi = typeof(TaskWorkflowTools).GetMethod(nameof(TaskWorkflowTools.task_list))!
+            .GetCustomAttribute<McpAppUiAttribute>();
+        Assert.Equal(McpAppAssets.TaskAppUri, taskListUi?.ResourceUri);
+
         var attGetUi = typeof(TaskWorkflowTools).GetMethod(nameof(TaskWorkflowTools.task_attachment_get))!
             .GetCustomAttribute<McpAppUiAttribute>();
         Assert.Equal(McpAppAssets.AssetAppUri, attGetUi?.ResourceUri);

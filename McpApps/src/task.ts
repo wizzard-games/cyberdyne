@@ -1,3 +1,4 @@
+import { taskCard, taskList } from './inline';
 import { App } from '@modelcontextprotocol/ext-apps';
 import {
   applyHostContext,
@@ -154,9 +155,9 @@ function showError(err: unknown, taskId: string | null) {
   render();
 }
 
-function taskWebUrl(taskId: string): string | null {
+function taskWebUrl(taskId?: string): string | null {
   if (!payload?.webBaseUrl) return null;
-  return `${payload.webBaseUrl}/workspaces/${encodeURIComponent(payload.workspaceKey)}?tab=tasks&taskId=${encodeURIComponent(taskId)}`;
+  return `${payload.webBaseUrl}/workspaces/${encodeURIComponent(payload.workspaceKey)}?tab=tasks${taskId ? `&taskId=${encodeURIComponent(taskId)}` : ''}`;
 }
 
 // Opens the task in the Cyberdyne web app. Where the host can't open it, shows the URL to copy.
@@ -240,7 +241,7 @@ async function sendTaskMessage(task: AgentTask, messageText: string) {
   }
 }
 
-function renderInputRequestCard(task: AgentTask, req: TaskInputRequest): HTMLElement {
+function renderInputRequestCard(task: AgentTask, req: TaskInputRequest, inline = false): HTMLElement {
   if (!req.isOpen && req.answer) {
     const answerPairs = Object.entries(req.answer.values).map(([k, v]) =>
       el('div', { class: 'row' }, el('span', { class: 'mono muted' }, `${k}:`), el('span', null, v))
@@ -330,7 +331,7 @@ function renderInputRequestCard(task: AgentTask, req: TaskInputRequest): HTMLEle
     return el('div', { class: 'field-group' }, label, inp);
   });
 
-  const submitBtn = el('button', { class: 'btn primary sm', type: 'button', disabled: busy }, 'Submit Answer');
+  const submitBtn = el('button', { class: 'btn primary sm', type: 'button', disabled: busy }, inline ? 'Submit answer' : 'Submit Answer');
   submitBtn.addEventListener('click', () => {
     for (const f of req.fields) {
       if (f.required && !(values[f.key] ?? '').trim()) {
@@ -348,7 +349,7 @@ function renderInputRequestCard(task: AgentTask, req: TaskInputRequest): HTMLEle
       'div',
       { class: 'row-between' },
       el('strong', null, req.prompt),
-      el(
+      inline ? null : el(
         'div',
         { class: 'row' },
         req.humanOnly ? el('span', { class: 'badge warning' }, 'human only') : null,
@@ -360,7 +361,88 @@ function renderInputRequestCard(task: AgentTask, req: TaskInputRequest): HTMLEle
   );
 }
 
-function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
+function appendActions(container: HTMLElement, task: AgentTask, inline: boolean) {
+  // Action bar
+  const actions: HTMLElement[] = [];
+  if (task.state === 'awaiting_review') {
+    const approveBtn = el('button', { class: 'btn success', type: 'button', disabled: busy }, 'Approve');
+    approveBtn.addEventListener('click', () => {
+      activePanel = activePanel === 'approve' ? 'none' : 'approve';
+      render();
+    });
+    const rejectBtn = el('button', { class: 'btn danger', type: 'button', disabled: busy }, inline ? 'Request changes' : 'Request Changes');
+    rejectBtn.addEventListener('click', () => {
+      activePanel = activePanel === 'reject' ? 'none' : 'reject';
+      render();
+    });
+    actions.push(approveBtn, rejectBtn);
+  }
+  if (task.state === 'approved') {
+    const completeBtn = el('button', { class: 'btn primary', type: 'button', disabled: busy }, inline ? 'Mark completed' : 'Mark Completed');
+    completeBtn.addEventListener('click', () => {
+      activePanel = activePanel === 'complete' ? 'none' : 'complete';
+      render();
+    });
+    actions.push(completeBtn);
+  }
+  if (!inline && task.lease && !task.lease.isExpired) {
+    const releaseBtn = el('button', { class: 'btn warning', type: 'button', disabled: busy }, 'Release Lease');
+    releaseBtn.addEventListener('click', () => void runTaskAction(task.taskId, 'release_lease', { note: 'Released from MCP UI' }));
+    actions.push(releaseBtn);
+  }
+
+  if (actions.length > 0 || activePanel !== 'none') {
+    const actionCard = el('div', { class: inline ? 'inline-actions' : 'card' }, inline ? null : el('div', { class: 'section-title' }, 'Actions'), el('div', { class: 'row' }, ...actions));
+
+    if (activePanel === 'approve') {
+      const noteInput = el('input', { class: 'input', type: 'text', placeholder: 'Optional approval note...' }) as HTMLInputElement;
+      const confirmBtn = el('button', { class: 'btn success sm', type: 'button', disabled: busy }, inline ? 'Confirm approval' : 'Confirm Approve');
+      confirmBtn.addEventListener('click', () => void runTaskAction(task.taskId, 'approve', { note: noteInput.value || undefined }));
+      const cancelBtn = el('button', { class: 'btn sm', type: 'button' }, 'Cancel');
+      cancelBtn.addEventListener('click', () => {
+        activePanel = 'none';
+        render();
+      });
+      actionCard.append(el('div', { class: 'form-box' }, noteInput, el('div', { class: 'row' }, confirmBtn, cancelBtn)));
+    } else if (activePanel === 'reject') {
+      const feedbackInput = el('textarea', { class: 'textarea', placeholder: 'Describe the changes requested (required)...' }) as HTMLTextAreaElement;
+      const confirmBtn = el('button', { class: 'btn danger sm', type: 'button', disabled: busy }, inline ? 'Submit feedback' : 'Submit Feedback');
+      confirmBtn.addEventListener('click', () => {
+        if (!feedbackInput.value.trim()) {
+          setStatus('error', 'Feedback is required when requesting changes.');
+          return;
+        }
+        void runTaskAction(task.taskId, 'reject', { note: feedbackInput.value.trim() });
+      });
+      const cancelBtn = el('button', { class: 'btn sm', type: 'button' }, 'Cancel');
+      cancelBtn.addEventListener('click', () => {
+        activePanel = 'none';
+        render();
+      });
+      actionCard.append(el('div', { class: 'form-box' }, feedbackInput, el('div', { class: 'row' }, confirmBtn, cancelBtn)));
+    } else if (activePanel === 'complete') {
+      const mergeInput = el('input', { class: 'input mono', type: 'text', placeholder: 'Optional merge commit SHA...' }) as HTMLInputElement;
+      const noteInput = el('input', { class: 'input', type: 'text', placeholder: 'Optional completion note...' }) as HTMLInputElement;
+      const confirmBtn = el('button', { class: 'btn primary sm', type: 'button', disabled: busy }, inline ? 'Confirm completion' : 'Confirm Complete');
+      confirmBtn.addEventListener('click', () =>
+        void runTaskAction(task.taskId, 'complete', {
+          mergeCommit: mergeInput.value.trim() || undefined,
+          note: noteInput.value.trim() || undefined,
+        })
+      );
+      const cancelBtn = el('button', { class: 'btn sm', type: 'button' }, 'Cancel');
+      cancelBtn.addEventListener('click', () => {
+        activePanel = 'none';
+        render();
+      });
+      actionCard.append(el('div', { class: 'form-box' }, mergeInput, noteInput, el('div', { class: 'row' }, confirmBtn, cancelBtn)));
+    }
+
+    container.append(actionCard);
+  }
+}
+
+function renderTaskDetail(task: AgentTask): HTMLElement {
   const container = el('div', { class: 'main-col' });
 
   if (statusBanner) {
@@ -393,28 +475,18 @@ function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
     ? `${task.lease.holder}${task.lease.isExpired ? ' (expired)' : ` · until ${formatTimestamp(task.lease.expiresAt)}`}`
     : 'Unclaimed';
 
-  const metaEl = compact
-    ? el(
-        'div',
-        { class: 'meta-strip' },
-        el('span', null, 'Lease: ', el('strong', null, leaseText)),
-        task.worktree?.branch ? el('span', null, 'Branch: ', el('span', { class: 'mono' }, task.worktree.branch)) : null,
-        el('span', null, 'Updated: ', el('strong', null, formatTimestamp(task.updatedAt)))
-      )
-    : el(
-        'div',
-        { class: 'meta-grid' },
-        el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Lease'), el('span', { class: 'meta-value' }, leaseText)),
-        el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Branch'), el('span', { class: 'meta-value mono', title: task.worktree?.branch ?? '' }, task.worktree?.branch || '—')),
-        el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Worktree'), el('span', { class: 'meta-value mono', title: task.worktree?.path ?? '' }, task.worktree?.path || '—')),
-        el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Updated'), el('span', { class: 'meta-value' }, formatTimestamp(task.updatedAt)))
-      );
+  const metaEl = el(
+    'div',
+    { class: 'meta-grid' },
+    el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Lease'), el('span', { class: 'meta-value' }, leaseText)),
+    el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Branch'), el('span', { class: 'meta-value mono', title: task.worktree?.branch ?? '' }, task.worktree?.branch || '—')),
+    el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Worktree'), el('span', { class: 'meta-value mono', title: task.worktree?.path ?? '' }, task.worktree?.path || '—')),
+    el('div', { class: 'meta-cell' }, el('span', { class: 'meta-label' }, 'Updated'), el('span', { class: 'meta-value' }, formatTimestamp(task.updatedAt)))
+  );
 
   const descEl = !task.description
     ? null
-    : compact && task.description.length > 220
-      ? el('details', null, el('summary', null, 'Description'), el('p', { class: 'prose', style: 'margin-top:4px' }, task.description))
-      : el('p', { class: 'prose' }, task.description);
+    : el('p', { class: 'prose' }, task.description);
 
   const headerCard = el(
     'div',
@@ -443,84 +515,7 @@ function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
   );
   container.append(headerCard);
 
-  // Action bar
-  const actions: HTMLElement[] = [];
-  if (task.state === 'awaiting_review') {
-    const approveBtn = el('button', { class: 'btn success', type: 'button', disabled: busy }, 'Approve');
-    approveBtn.addEventListener('click', () => {
-      activePanel = activePanel === 'approve' ? 'none' : 'approve';
-      render();
-    });
-    const rejectBtn = el('button', { class: 'btn danger', type: 'button', disabled: busy }, 'Request Changes');
-    rejectBtn.addEventListener('click', () => {
-      activePanel = activePanel === 'reject' ? 'none' : 'reject';
-      render();
-    });
-    actions.push(approveBtn, rejectBtn);
-  }
-  if (task.state === 'approved') {
-    const completeBtn = el('button', { class: 'btn primary', type: 'button', disabled: busy }, 'Mark Completed');
-    completeBtn.addEventListener('click', () => {
-      activePanel = activePanel === 'complete' ? 'none' : 'complete';
-      render();
-    });
-    actions.push(completeBtn);
-  }
-  if (task.lease && !task.lease.isExpired) {
-    const releaseBtn = el('button', { class: 'btn warning', type: 'button', disabled: busy }, 'Release Lease');
-    releaseBtn.addEventListener('click', () => void runTaskAction(task.taskId, 'release_lease', { note: 'Released from MCP UI' }));
-    actions.push(releaseBtn);
-  }
-
-  if (actions.length > 0 || activePanel !== 'none') {
-    const actionCard = el('div', { class: 'card' }, el('div', { class: 'section-title' }, 'Actions'), el('div', { class: 'row' }, ...actions));
-
-    if (activePanel === 'approve') {
-      const noteInput = el('input', { class: 'input', type: 'text', placeholder: 'Optional approval note...' }) as HTMLInputElement;
-      const confirmBtn = el('button', { class: 'btn success sm', type: 'button', disabled: busy }, 'Confirm Approve');
-      confirmBtn.addEventListener('click', () => void runTaskAction(task.taskId, 'approve', { note: noteInput.value || undefined }));
-      const cancelBtn = el('button', { class: 'btn sm', type: 'button' }, 'Cancel');
-      cancelBtn.addEventListener('click', () => {
-        activePanel = 'none';
-        render();
-      });
-      actionCard.append(el('div', { class: 'form-box' }, noteInput, el('div', { class: 'row' }, confirmBtn, cancelBtn)));
-    } else if (activePanel === 'reject') {
-      const feedbackInput = el('textarea', { class: 'textarea', placeholder: 'Describe the changes requested (required)...' }) as HTMLTextAreaElement;
-      const confirmBtn = el('button', { class: 'btn danger sm', type: 'button', disabled: busy }, 'Submit Feedback');
-      confirmBtn.addEventListener('click', () => {
-        if (!feedbackInput.value.trim()) {
-          setStatus('error', 'Feedback is required when requesting changes.');
-          return;
-        }
-        void runTaskAction(task.taskId, 'reject', { note: feedbackInput.value.trim() });
-      });
-      const cancelBtn = el('button', { class: 'btn sm', type: 'button' }, 'Cancel');
-      cancelBtn.addEventListener('click', () => {
-        activePanel = 'none';
-        render();
-      });
-      actionCard.append(el('div', { class: 'form-box' }, feedbackInput, el('div', { class: 'row' }, confirmBtn, cancelBtn)));
-    } else if (activePanel === 'complete') {
-      const mergeInput = el('input', { class: 'input mono', type: 'text', placeholder: 'Optional merge commit SHA...' }) as HTMLInputElement;
-      const noteInput = el('input', { class: 'input', type: 'text', placeholder: 'Optional completion note...' }) as HTMLInputElement;
-      const confirmBtn = el('button', { class: 'btn primary sm', type: 'button', disabled: busy }, 'Confirm Complete');
-      confirmBtn.addEventListener('click', () =>
-        void runTaskAction(task.taskId, 'complete', {
-          mergeCommit: mergeInput.value.trim() || undefined,
-          note: noteInput.value.trim() || undefined,
-        })
-      );
-      const cancelBtn = el('button', { class: 'btn sm', type: 'button' }, 'Cancel');
-      cancelBtn.addEventListener('click', () => {
-        activePanel = 'none';
-        render();
-      });
-      actionCard.append(el('div', { class: 'form-box' }, mergeInput, noteInput, el('div', { class: 'row' }, confirmBtn, cancelBtn)));
-    }
-
-    container.append(actionCard);
-  }
+  appendActions(container, task, false);
 
   // Open / Answered Input Requests
   if (task.requests && task.requests.length > 0) {
@@ -549,13 +544,7 @@ function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
           )
         : null,
     ];
-    if (compact && task.state !== 'awaiting_review' && task.state !== 'changes_requested') {
-      container.append(
-        el('details', { class: 'card subtle' }, el('summary', null, 'Review Packet'), el('div', { class: 'main-col', style: 'margin-top:6px' }, ...revBody))
-      );
-    } else {
-      container.append(el('div', { class: 'card' }, el('div', { class: 'section-title' }, 'Review Packet'), ...revBody));
-    }
+    container.append(el('div', { class: 'card' }, el('div', { class: 'section-title' }, 'Review Packet'), ...revBody));
   }
 
   // Attachments
@@ -570,20 +559,14 @@ function renderTaskDetail(task: AgentTask, compact: boolean): HTMLElement {
           el('span', { class: roleBadgeClass(att.role) }, att.role),
           el('strong', null, att.fileName),
           el('span', { class: 'muted' }, formatBytes(att.sizeBytes)),
-          !compact && att.description ? el('span', { class: 'muted' }, `— ${att.description}`) : null
+          att.description ? el('span', { class: 'muted' }, `— ${att.description}`) : null
         ),
         el('span', { class: 'mono muted' }, att.attachmentId)
       )
     );
-    if (compact && task.attachments.length > 2) {
-      container.append(
-        el('details', { class: 'card subtle' }, el('summary', null, `Attachments (${task.attachments.length})`), el('div', { class: 'event-list', style: 'margin-top:6px' }, ...attRows))
-      );
-    } else {
-      container.append(
-        el('div', { class: 'card' }, el('div', { class: 'section-title' }, `Attachments (${task.attachments.length})`), ...attRows)
-      );
-    }
+    container.append(
+      el('div', { class: 'card' }, el('div', { class: 'section-title' }, `Attachments (${task.attachments.length})`), ...attRows)
+    );
   }
 
   // Chat handoff bar (gated on host capabilities)
@@ -705,6 +688,19 @@ function renderSidebar(tasks: AgentTaskSummary[]): HTMLElement {
   );
 }
 
+function inlineQuestion(task: AgentTask, request: TaskInputRequest) {
+  const field = request.fields[0];
+  if (request.fields.length !== 1 || field.kind !== 'choice' || !field.options?.length || field.options.length > 4) {
+    return renderInputRequestCard(task, request, true);
+  }
+  const options = field.options.map(option => {
+    const button = el('button', { class: 'btn', type: 'button', disabled: busy }, option);
+    button.onclick = () => void submitInputRequest(task.taskId, request, { [field.key]: option });
+    return button;
+  });
+  return el('div', { class: 'inline-question' }, request.prompt, el('div', { class: 'row' }, ...options));
+}
+
 function render() {
   const root = document.getElementById('app');
   if (!root) return;
@@ -727,15 +723,27 @@ function render() {
       { class: 'shell split' },
       renderSidebar(tasks),
       payload.task
-        ? renderTaskDetail(payload.task, false)
+        ? renderTaskDetail(payload.task)
         : el('div', { class: 'empty-state' }, tasks.length === 0 ? 'No tasks in this workspace yet.' : 'Select a task to inspect.')
     );
     root.append(shell);
     return;
   }
 
-  if (payload.task) {
-    root.append(el('div', { class: 'shell compact' }, renderTaskDetail(payload.task, true)));
+  const open = payload.webBaseUrl ? (id?: string) => void openInCyberdyne(taskWebUrl(id)!) : null;
+  if (payload.mode === 'list' || payload.task) {
+    const task = payload.task;
+    const card = task ? taskCard(task, open) : taskList(payload.tasks ?? [], open);
+    if (statusBanner) {
+      card.append(el('div', { class: 'inline-status', role: 'status' },
+        statusBanner.openUrl ? 'This host blocked the action. Open the task in Cyberdyne to continue.' : statusBanner.text));
+    }
+    if (task) {
+      const request = task.requests?.find(r => r.isOpen);
+      if (request) card.append(inlineQuestion(task, request));
+      else appendActions(card, task, true);
+    }
+    root.append(card);
   } else {
     root.append(el('div', { class: 'shell compact' }, el('div', { class: 'empty-state' }, 'Task not found.')));
   }

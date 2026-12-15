@@ -15,10 +15,20 @@ const APPS = [
 await mkdir(distDir, { recursive: true });
 const sharedCss = await readFile(path.join(srcDir, 'styles.css'), 'utf8');
 
+// MCP apps run in isolated documents. Scope the web theme to inline cards.
+const webCss = await readFile(path.join(__dirname, '../wwwroot/app.css'), 'utf8');
+const tokens = webCss.match(/:root\s*\{([^}]+)\}/)?.[1];
+if (!tokens) throw new Error('Missing Cyberdyne theme tokens');
+const inlineCss = await readFile(path.join(srcDir, 'inline.css'), 'utf8');
+
 for (const app of APPS) {
+  const css = app.name === 'task'
+    ? sharedCss + '\n.inline-task {' + tokens + '}\n' + inlineCss
+    : sharedCss;
   const result = await esbuild.build({
     entryPoints: [path.join(srcDir, app.entry)],
     bundle: true,
+    loader: { '.svg': 'text' },
     minify: true,
     format: 'iife',
     target: ['es2022'],
@@ -34,7 +44,7 @@ for (const app of APPS) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${app.title}</title>
-<style>${sharedCss}</style>
+<style>${css}</style>
 </head>
 <body>
 <div id="app"></div>

@@ -12,7 +12,7 @@ export function applyHostContext(ctx: ReturnType<App['getHostContext']>): void {
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
-  attrs?: Record<string, string | boolean | undefined | null>,
+  attrs?: Record<string, string | boolean | undefined | null> | null,
   ...children: Array<Node | string | null | undefined | false>
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);

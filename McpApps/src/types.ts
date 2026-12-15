@@ -115,7 +115,7 @@ export interface AgentTaskSummary {
 }
 
 export interface TaskUiPayload {
-  mode: 'task' | 'board';
+  mode: 'task' | 'list' | 'board';
   workspaceKey: string;
   task?: AgentTask | null;
   tasks?: AgentTaskSummary[];
