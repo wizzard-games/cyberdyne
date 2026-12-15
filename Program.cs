@@ -37,6 +37,17 @@ if (EventWaitCommand.IsWatchCommand(args))
     return;
 }
 
+if (args.Length > 0 && args[0].Equals("codex", StringComparison.OrdinalIgnoreCase))
+{
+    var storage = CyberdyneStorageOptions.FromEnvironment();
+    using var logs = LoggerFactory.Create(b => b.AddConsole());
+    var sidecar = new CodexSidecar(storage, new TaskLeaseStore(storage, TimeProvider.System), logs.CreateLogger<CodexSidecar>());
+    using var stop = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+    Environment.ExitCode = await sidecar.RunAsync(args, Console.Out, Console.Error, Environment.CurrentDirectory, stop.Token);
+    return;
+}
+
 if (AntigravitySidecarCommand.IsAntigravityCommand(args))
 {
     Environment.ExitCode = await AntigravitySidecarCommand.RunAsync(args, Console.Out, Console.Error, Environment.CurrentDirectory);
@@ -99,6 +110,8 @@ static async Task RunWebAsync(
     builder.Services.AddSingleton<WorkspaceSkillsService>();
     builder.Services.AddSingleton<ResourceChangeNotifier>();
     builder.Services.AddSingleton<TaskLeaseStore>();
+    builder.Services.AddSingleton<CodexSidecar>();
+    builder.Services.AddHostedService<CodexSidecarHost>();
     builder.Services.AddSingleton<GitRepoInspector>();
     builder.Services.AddSingleton<GitHubWorktreeReader>();
     builder.Services.AddSingleton<WorktreeRemoteCache>();

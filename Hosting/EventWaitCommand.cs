@@ -222,8 +222,8 @@ public static class EventWaitCommand
                                 var ev = JsonSerializer.Deserialize<WorkspaceEvent>(payload, CyberdyneJson.Compact);
                                 if (ev is not null)
                                 {
-                                    cursor = Math.Max(cursor ?? 0, ev.Cursor);
                                     await onEvent(ev, cancellationToken);
+                                    cursor = Math.Max(cursor ?? 0, ev.Cursor);
                                 }
                                 else if (long.TryParse(eventId, out var parsedId))
                                 {

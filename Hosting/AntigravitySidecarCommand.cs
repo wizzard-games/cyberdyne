@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -142,45 +141,14 @@ public static partial class AntigravitySidecarCommand
 
         var effectiveStateDir = stateDir
             ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(effectiveConfigPath))!, "state");
-        Directory.CreateDirectory(effectiveStateDir);
-
-        var cursorPath = Path.Combine(effectiveStateDir, "cursor.txt");
         var mapPath = Path.Combine(effectiveStateDir, "task-conversations.json");
-        var initialCursor = ReadCursor(cursorPath);
-
-        var subscribedPatterns = config.Rules
-            .SelectMany(r => r.Events ?? [])
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var streamOptions = new EventWaitOptions(
-            subscribedPatterns,
-            TaskId: null,
-            State: null,
-            AgentKey: null,
-            ExcludeActor: config.ExcludeActor,
-            AfterCursor: initialCursor,
-            WorkspaceKey: target.WorkspaceKey,
-            BaseUrl: target.BaseUri.ToString(),
-            TimeoutSeconds: null);
-
+        using var watcher = new SidecarWatcher(effectiveStateDir, dryRun);
         var runner = agentApiRunner ?? InvokeAgentApiAsync;
-        await output.WriteLineAsync($"Watching Cyberdyne workspace '{target.WorkspaceKey}' at {target.BaseUri} (cursor={initialCursor?.ToString() ?? "latest"}, rules={config.Rules.Count}, dryRun={dryRun}).");
+        await output.WriteLineAsync($"Watching Cyberdyne workspace '{target.WorkspaceKey}' at {target.BaseUri} (cursor={watcher.Cursor?.ToString() ?? "latest"}, rules={config.Rules.Count}, dryRun={dryRun}).");
         await output.FlushAsync(cancellationToken);
-
-        await EventWaitCommand.StreamEventsAsync(
-            target,
-            streamOptions,
-            async (ev, ct) =>
-            {
-                await DispatchEventAsync(ev, config, mapPath, dryRun, runner, output, error, ct);
-                WriteCursor(cursorPath, ev.Cursor);
-            },
-            error,
-            handler,
-            cancellationToken);
-
+        await watcher.StreamAsync(target, config.Rules.SelectMany(r => r.Events ?? []), config.ExcludeActor,
+            (ev, ct) => DispatchEventAsync(ev, config, mapPath, dryRun, runner, output, error, ct),
+            error, handler, cancellationToken);
         return 0;
     }
 
@@ -549,41 +517,14 @@ public static partial class AntigravitySidecarCommand
         return match.Success ? match.Value : null;
     }
 
-    private static async Task<AgentApiResult> InvokeAgentApiAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
-    {
-        var startInfo = new ProcessStartInfo("agentapi")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        foreach (var arg in args)
-        {
-            startInfo.ArgumentList.Add(arg);
-        }
-
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Failed to start 'agentapi'. Is this running inside an Antigravity sidecar?");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return new AgentApiResult(process.ExitCode, await stdoutTask, await stderrTask);
-    }
+    private static Task<AgentApiResult> InvokeAgentApiAsync(IReadOnlyList<string> args, CancellationToken ct) =>
+        SidecarWatcher.RunProcessAsync("agentapi", args, ct);
 
     private static string DefaultAntigravityConfigDir() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "config");
 
     private static string DefaultSidecarDirectory(string sidecarId) =>
         Path.Combine(DefaultAntigravityConfigDir(), "sidecars", sidecarId);
-
-    private static long? ReadCursor(string path) =>
-        File.Exists(path) && long.TryParse(File.ReadAllText(path).Trim(), out var cursor) && cursor >= 0
-            ? cursor
-            : null;
-
-    private static void WriteCursor(string path, long cursor) =>
-        File.WriteAllText(path, cursor.ToString());
 
     private static Dictionary<string, string> ReadConversationMap(string path)
     {
@@ -604,7 +545,7 @@ public static partial class AntigravitySidecarCommand
     }
 
     private static void WriteConversationMap(string path, Dictionary<string, string> map) =>
-        File.WriteAllText(path, JsonSerializer.Serialize(map, CyberdyneJson.Indented));
+        SidecarWatcher.Save(path, JsonSerializer.Serialize(map, CyberdyneJson.Indented));
 
     private static string ValueOf(string[] args, ref int i)
     {
@@ -627,8 +568,6 @@ public static class AntigravityWatcherActions
     public const string WakeOrNewConversation = "wake_or_new_conversation";
     public const string WakeOnly = "wake_only";
 }
-
-public sealed record AgentApiResult(int ExitCode, string Stdout, string Stderr);
 
 public sealed record AntigravityWatcherConfig(
     string? Workspace,

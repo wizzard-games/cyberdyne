@@ -20,6 +20,24 @@ cyberdyne init --path C:\path\to\your-repo --shared-lib work=C:\work\wiki
 
 Open the repo in Claude Code, Codex, or Antigravity — it connects to `http://localhost:9003/workspaces/<key>/mcp` and starts with `workspace_index`.
 
+### Wake a Codex Desktop thread
+
+Run `cyberdyne codex bind <taskId>` in the target Codex conversation **before** submitting review or asking for input. The command reads `CODEX_THREAD_ID` and the nearest `.mcp.json`. From another shell, pass the Desktop thread UUID explicitly.
+
+```powershell
+cyberdyne codex bind my-task --thread <uuid> --workspace my-repo
+cyberdyne codex status --workspace my-repo
+cyberdyne codex unbind my-task --workspace my-repo
+```
+
+The first binding starts the watcher automatically in the running Cyberdyne web or tray host within three seconds. It restarts with that host. For Windows sign-in startup, the existing tray command is `cyberdyne tray --autostart on`. A foreground `cyberdyne codex watch --workspace my-repo` is available for troubleshooting. Use the same local data root as the server. The CLI needs access to the local workflow database and sidecar files.
+
+Bindings and event cursors live under `<data root>/sidecars/codex/<workspace>/`. Each binding takes effect from the current Task event onward. Rebinding the same thread preserves the cursor. Unbind before changing threads. After an approval, rejection, answer or withdrawal, the watcher checks the remaining human gates and queues a continuation in the bound thread. No new conversations are created. Keep Desktop running with the conversation loaded for immediate wake. Queue acceptance alone does not confirm a completed turn.
+
+The watcher finds the Windows Desktop package or uses the Codex CLI on PATH. Set `CYBERDYNE_CODEX_CLI` to an absolute executable path in the host environment to override discovery. The CLI must support `codex queue`.
+
+**Recovery.** The watcher reserves each event before invoking Codex. A crash or CLI error can leave a pending event in `codex status`. Check the thread for that event number before using `cyberdyne codex retry <taskId>` to resend it. Automatic replay skips reserved events to avoid duplicate messages. A later decision supersedes stale events.
+
 ### Task widget in Claude
 
 Claude shows the task widget from a repo's `.mcp.json`, but it refuses the widget's buttons. They work when the server comes from the Claude Desktop config. `cyberdyne init` asks before it adds the workspace there. Pass `--claude-desktop` to add it without the question:
