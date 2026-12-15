@@ -35,8 +35,8 @@ function setStatus(kind: 'info' | 'success' | 'error', text: string) {
   render();
 }
 
-// The host refused the call before it reached the server (for example, Claude Code cannot
-// show a permission prompt for a widget call). A tool error result is not this.
+// The host refused the call before it reached the server. Claude does this when the server comes from a
+// project's .mcp.json, and not when it comes from the Claude Desktop config. A tool error result is not this.
 class HostRefusedError extends Error {}
 
 async function callTool<T>(name: string, args: Record<string, unknown>): Promise<T | null> {
@@ -146,7 +146,6 @@ function showError(err: unknown, taskId: string | null) {
   statusBanner =
     err instanceof HostRefusedError
       ? {
-          // Claude, for one, refuses every call from the view of a local server.
           kind: 'error',
           text: 'This app can\'t run widget actions for this server. Open the task in Cyberdyne, or ask Claude in chat.',
           openUrl: taskId ? taskWebUrl(taskId) : null,
