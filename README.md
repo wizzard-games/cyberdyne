@@ -20,6 +20,16 @@ cyberdyne init --path C:\path\to\your-repo --shared-lib work=C:\work\wiki
 
 Open the repo in Claude Code, Codex, or Antigravity — it connects to `http://localhost:9003/workspaces/<key>/mcp` and starts with `workspace_index`.
 
+### Task widget in Claude
+
+Claude shows the task widget from a repo's `.mcp.json`, but it refuses the widget's buttons. They work when the server comes from the Claude Desktop config. `cyberdyne init` asks before it adds the workspace there. Pass `--claude-desktop` to add it without the question:
+
+```powershell
+cyberdyne init --path C:\path\to\your-repo --claude-desktop
+```
+
+This needs Node.js, because Claude Desktop reaches Cyberdyne through the [`mcp-remote`](https://github.com/punkpeye/mcp-remote) bridge. Start Cyberdyne, then restart Claude Desktop.
+
 ## Git Diff, Worktrees & Agent CODEOWNERS
 
 Cyberdyne exposes read-only git inspection over both MCP and the Blazor UI:

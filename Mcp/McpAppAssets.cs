@@ -32,7 +32,8 @@ public static class McpAppAssets
         string workspaceKey,
         AgentTask? task,
         IReadOnlyList<AgentTaskSummary>? tasks = null,
-        string? message = null)
+        string? message = null,
+        string? webBaseUrl = null)
     {
         var payload = new
         {
@@ -40,7 +41,8 @@ public static class McpAppAssets
             workspaceKey,
             task,
             tasks,
-            message
+            message,
+            webBaseUrl
         };
         return JsonSerializer.SerializeToElement(payload, CyberdyneJson.Compact);
     }

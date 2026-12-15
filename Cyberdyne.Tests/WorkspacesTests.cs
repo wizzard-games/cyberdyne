@@ -354,4 +354,82 @@ public sealed class WorkspacesTests
         Assert.Equal("task-auth", resolved.Branch);
         Assert.Equal("abcdef1234567890", resolved.HeadSha);
     }
+
+    [Fact]
+    public async Task ClaudeDesktopConfig_AddsWorkspaceAndKeepsOtherSettings()
+    {
+        const string endpointUrl = "http://localhost:9003/workspaces/demo-repo/mcp";
+        using var temp = TestDataRoot.Create();
+        var path = Path.Combine(temp.Root, "claude_desktop_config.json");
+        await File.WriteAllTextAsync(path, """{"mcpServers":{"other":{"command":"node"}},"preferences":{"theme":"dark"}}""");
+        Assert.Null(await ClaudeDesktopConfig.FindServerAsync(path, endpointUrl));
+
+        var name = await ClaudeDesktopConfig.AddServerAsync(path, "demo-repo", endpointUrl);
+
+        Assert.Equal("cyberdyne-demo-repo", name);
+        Assert.Equal(name, await ClaudeDesktopConfig.FindServerAsync(path, endpointUrl));
+        using var config = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        var servers = config.RootElement.GetProperty("mcpServers");
+        Assert.Equal("node", servers.GetProperty("other").GetProperty("command").GetString());
+        Assert.Equal("npx", servers.GetProperty(name).GetProperty("command").GetString());
+        Assert.Equal("dark", config.RootElement.GetProperty("preferences").GetProperty("theme").GetString());
+    }
+
+    [Fact]
+    public async Task ClaudeDesktopConfig_AddsServersToAConfigWithoutAny()
+    {
+        using var temp = TestDataRoot.Create();
+        var path = Path.Combine(temp.Root, "claude_desktop_config.json");
+        await File.WriteAllTextAsync(path, """{"preferences":{}}""");
+
+        var name = await ClaudeDesktopConfig.AddServerAsync(path, "demo-repo", "http://localhost:9003/workspaces/demo-repo/mcp");
+
+        Assert.Equal(name, await ClaudeDesktopConfig.FindServerAsync(path, "http://localhost:9003/workspaces/demo-repo/mcp"));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{\"mcpServers\":[]}")]
+    [InlineData("{ not json")]
+    public async Task ClaudeDesktopConfig_LeavesAnUnexpectedFileAlone(string content)
+    {
+        using var temp = TestDataRoot.Create();
+        var path = Path.Combine(temp.Root, "claude_desktop_config.json");
+        await File.WriteAllTextAsync(path, content);
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            ClaudeDesktopConfig.AddServerAsync(path, "demo-repo", "http://localhost:9003/workspaces/demo-repo/mcp"));
+
+        Assert.Equal(content, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public void ClaudeDesktopConfig_FindsTheNewestConfig()
+    {
+        using var temp = TestDataRoot.Create();
+        var appData = Path.Combine(temp.Root, "roaming");
+        var localAppData = Path.Combine(temp.Root, "local");
+        Assert.Null(ClaudeDesktopConfig.Find(appData, localAppData));
+
+        var classic = Path.Combine(appData, "Claude", "claude_desktop_config.json");
+        var store = Path.Combine(localAppData, "Claude-Data", "claude_abc", "claude_desktop_config.json");
+        foreach (var path in new[] { classic, store })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "{}");
+        }
+
+        File.SetLastWriteTimeUtc(classic, DateTime.UtcNow.AddDays(-20));
+        Assert.Equal(store, ClaudeDesktopConfig.Find(appData, localAppData));
+
+        File.SetLastWriteTimeUtc(classic, DateTime.UtcNow.AddDays(1));
+        Assert.Equal(classic, ClaudeDesktopConfig.Find(appData, localAppData));
+    }
+
+    [Fact]
+    public void InitOptions_ClaudeDesktopIsOptIn()
+    {
+        Assert.False(InitOptions.FromArguments(["init", "--workspace-key", "demo-repo"], @"C:\repos\demo-repo").ClaudeDesktop);
+        Assert.True(InitOptions.FromArguments(["init", "--workspace-key", "demo-repo", "--claude-desktop"], @"C:\repos\demo-repo").ClaudeDesktop);
+    }
 }

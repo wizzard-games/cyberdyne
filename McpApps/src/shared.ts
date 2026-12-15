@@ -109,6 +109,11 @@ export function hasMessageCapability(app: App): boolean {
   return Boolean(caps && caps.message);
 }
 
+export function hasOpenLinksCapability(app: App): boolean {
+  const caps = app.getHostCapabilities() as Record<string, unknown> | undefined;
+  return Boolean(caps && caps.openLinks);
+}
+
 export function hasUpdateModelContextCapability(app: App): boolean {
   const caps = app.getHostCapabilities() as Record<string, unknown> | undefined;
   return Boolean(caps && caps.updateModelContext);
