@@ -45,6 +45,8 @@ public static class CliHost
                 Console.WriteLine(message);
             }
 
+            await OfferClaudeDesktopAsync(options, result.EndpointUrl);
+
             Console.WriteLine();
             Console.WriteLine("Next steps:");
             Console.WriteLine("  - Start the Cyberdyne web app so harnesses can reach the Streamable HTTP MCP endpoint.");
@@ -57,6 +59,62 @@ public static class CliHost
             await Console.Error.WriteLineAsync($"Cyberdyne init failed: {exception.Message}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Registers the Workspace with Claude Desktop, only on <c>--claude-desktop</c> or a yes at the prompt:
+    /// the file belongs to the user's Claude app, not to the repo.
+    /// </summary>
+    private static async Task OfferClaudeDesktopAsync(InitOptions options, string endpointUrl)
+    {
+        if (!options.ClaudeDesktop && options.Type is not ("all" or "claude"))
+        {
+            return;
+        }
+
+        try
+        {
+            if (ClaudeDesktopConfig.Find() is not { } path)
+            {
+                if (options.ClaudeDesktop)
+                {
+                    throw new InvalidOperationException("The Claude Desktop config was not found. In Claude Desktop, open Settings > Developer > Edit Config once, then run init again.");
+                }
+
+                return;
+            }
+
+            if (await ClaudeDesktopConfig.FindServerAsync(path, endpointUrl) is { } existing)
+            {
+                Console.WriteLine($"Claude Desktop already has this Workspace as '{existing}'.");
+                return;
+            }
+
+            if (!options.ClaudeDesktop && !ConfirmClaudeDesktop(path))
+            {
+                return;
+            }
+
+            var name = await ClaudeDesktopConfig.AddServerAsync(path, options.WorkspaceKey, endpointUrl);
+            Console.WriteLine($"Added '{name}' to {path}. It needs Node.js. Restart Claude Desktop to load it.");
+        }
+        catch (Exception exception) when (!options.ClaudeDesktop)
+        {
+            await Console.Error.WriteLineAsync($"Claude Desktop was not set up: {exception.Message}");
+        }
+    }
+
+    private static bool ConfirmClaudeDesktop(string path)
+    {
+        Console.WriteLine();
+        if (Console.IsInputRedirected)
+        {
+            Console.WriteLine("The task widget's buttons work in Claude only through the Claude Desktop config. To add this Workspace to it, run init again with --claude-desktop.");
+            return false;
+        }
+
+        Console.Write($"The task widget's buttons work in Claude only through the Claude Desktop config.{Environment.NewLine}Add this Workspace to {path}? [y/N] ");
+        return Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes";
     }
 
     public static async Task<int> RunTrayAsync(

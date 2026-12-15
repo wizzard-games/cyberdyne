@@ -268,7 +268,7 @@ public sealed class McpConfigInstaller(
         return node as JsonObject ?? new JsonObject();
     }
 
-    private static async Task WriteObjectAsync(string file, JsonObject root, CancellationToken cancellationToken)
+    internal static async Task WriteObjectAsync(string file, JsonObject root, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var tempFile = Path.Combine(Path.GetDirectoryName(file)!, $"{Path.GetFileName(file)}.{Guid.NewGuid():N}.tmp");
