@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using Cyberdyne.Knowledge;
+using Cyberdyne.Rules;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
 using ModelContextProtocol;
@@ -202,10 +203,38 @@ public sealed class TaskWorkflowTools
         string? testsRun = null,
         string[]? artifacts = null,
         string? worktreePath = null,
-        string? branch = null)
+        string? branch = null,
+        McpServer? server = null)
     {
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        var existingTask = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken);
+        if (existingTask is not null)
+        {
+            var baseCtx = RuleTaskContext.FromTask(existingTask);
+            var overrideCtx = baseCtx with
+            {
+                WorktreePath = worktreePath ?? baseCtx.WorktreePath,
+                Branch = branch ?? baseCtx.Branch,
+                ReviewSummary = summary,
+                DiffSummary = diffSummary ?? baseCtx.DiffSummary,
+                TestsRun = testsRun ?? baseCtx.TestsRun,
+                Artifacts = artifacts?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a!).ToArray() ?? baseCtx.Artifacts
+            };
+            await TaskGateEvaluator.EnforceAsync(
+                workspaceContext.GetService<CyberdyneRulesEngine>(),
+                workspaceContext.GetService<WorkspaceStore>(),
+                workspaceContext.GetService<GitRepoInspector>(),
+                workspaceContext.GetService<KnowledgePathRuleService>(),
+                workspaceKey,
+                RulesWorkflows.TaskSubmitReview,
+                new RuleCallerContext("mcp", existingTask.Lease?.Holder, workspaceContext.GetHarness(server)),
+                existingTask,
+                overrideCtx,
+                cancellationToken);
+        }
+
         var result = await tasks.SubmitForReviewAsync(
-            workspaceContext.GetWorkspaceKey(),
+            workspaceKey,
             taskId,
             leaseToken,
             summary,
@@ -228,7 +257,8 @@ public sealed class TaskWorkflowTools
         TaskLeaseStore tasks,
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
-        string? note = null)
+        string? note = null,
+        McpServer? server = null)
     {
         var normalized = (decision ?? string.Empty).Trim().ToLowerInvariant();
         var accept = normalized switch
@@ -238,9 +268,25 @@ public sealed class TaskWorkflowTools
             _ => throw new ArgumentException("Review decision must be 'accept' or 'reject'.")
         };
 
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        if (accept)
+        {
+            var existingTask = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken);
+            await TaskGateEvaluator.EnforceAsync(
+                workspaceContext.GetService<CyberdyneRulesEngine>(),
+                workspaceContext.GetService<WorkspaceStore>(),
+                workspaceContext.GetService<GitRepoInspector>(),
+                workspaceContext.GetService<KnowledgePathRuleService>(),
+                workspaceKey,
+                RulesWorkflows.TaskReviewAccept,
+                new RuleCallerContext("mcp", reviewerId, workspaceContext.GetHarness(server)),
+                existingTask,
+                cancellationToken: cancellationToken);
+        }
+
         var result = await TaskActionDispatcher.ReviewAsync(
             tasks,
-            workspaceContext.GetWorkspaceKey(),
+            workspaceKey,
             taskId,
             reviewerId,
             accept,

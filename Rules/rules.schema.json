@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cyberdyne Rules Configuration",
+  "description": "Microsoft RulesEngine workflows for Cyberdyne Task gates and Knowledge indexing enrichment.",
+  "oneOf": [
+    {
+      "type": "array",
+      "items": { "$ref": "#/$defs/workflow" }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "$schema": { "type": "string" },
+        "version": { "type": "integer", "const": 1 },
+        "inheritGlobal": { "type": "boolean", "default": true },
+        "disabledRules": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Rule names or 'workflowName/ruleName' selectors to disable."
+        },
+        "workflows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/workflow" }
+        }
+      },
+      "required": ["workflows"],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "workflow": {
+      "type": "object",
+      "properties": {
+        "WorkflowName": {
+          "type": "string",
+          "examples": ["task.review.accept", "task.submit_review", "knowledge.index"]
+        },
+        "GlobalParams": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scopedParam" }
+        },
+        "Rules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rule" }
+        }
+      },
+      "required": ["WorkflowName", "Rules"]
+    },
+    "scopedParam": {
+      "type": "object",
+      "properties": {
+        "Name": { "type": "string" },
+        "Expression": { "type": "string" }
+      },
+      "required": ["Name", "Expression"]
+    },
+    "rule": {
+      "type": "object",
+      "properties": {
+        "RuleName": { "type": "string" },
+        "Enabled": { "type": "boolean", "default": true },
+        "Operator": { "type": "string", "enum": ["And", "AndAlso", "Or", "OrElse"] },
+        "Expression": { "type": "string" },
+        "ErrorMessage": { "type": "string" },
+        "LocalParams": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scopedParam" }
+        },
+        "Rules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rule" }
+        },
+        "Actions": { "type": "object" },
+        "Properties": {
+          "type": "object",
+          "properties": {
+            "effect": { "type": "string", "enum": ["deny", "warn"], "default": "deny" },
+            "doc": { "type": "string" },
+            "addTags": {
+              "oneOf": [
+                { "type": "string" },
+                { "type": "array", "items": { "type": "string" } }
+              ]
+            },
+            "setProperties": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "targetProperty": { "type": "string" },
+            "targetTag": { "type": "string" },
+            "outputAsTag": { "type": "boolean" },
+            "overwrite": { "type": "boolean", "default": false },
+            "diagnosticMessage": { "type": "string" },
+            "diagnosticCode": { "type": "string" },
+            "diagnosticSeverity": { "type": "string", "enum": ["info", "warning", "error"] }
+          }
+        }
+      },
+      "required": ["RuleName"]
+    }
+  }
+}

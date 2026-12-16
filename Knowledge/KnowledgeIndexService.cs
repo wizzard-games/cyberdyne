@@ -1,3 +1,4 @@
+using Cyberdyne.Rules;
 using Cyberdyne.Storage;
 
 namespace Cyberdyne.Knowledge;
@@ -6,14 +7,16 @@ public sealed class KnowledgeIndexService
 {
     private readonly string _dataRoot;
     private readonly string _globalKbRoot;
+    private readonly CyberdyneRulesEngine? _rulesEngine;
     private readonly KnowledgeMarkdownParser _parser = new();
     private readonly KnowledgeIndexStore _store = new();
 
-    public KnowledgeIndexService(CyberdyneStorageOptions options)
+    public KnowledgeIndexService(CyberdyneStorageOptions options, CyberdyneRulesEngine? rulesEngine = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _dataRoot = options.DataRoot;
         _globalKbRoot = options.GlobalKbRoot;
+        _rulesEngine = rulesEngine;
     }
 
     public string GlobalKbRoot => _globalKbRoot;
@@ -283,6 +286,16 @@ public sealed class KnowledgeIndexService
                     .Select(group => group.First())
                     .ToArray()
                 : sourceResult.Documents;
+
+            if (parseFatalCount == 0 && _rulesEngine is not null)
+            {
+                var ruleResult = _rulesEngine.ApplyKnowledgeIndexRules(workspace, resolved);
+                resolved = ruleResult.Documents;
+                if (ruleResult.Diagnostics.Count > 0)
+                {
+                    diagnostics = diagnostics.Concat(ruleResult.Diagnostics).ToArray();
+                }
+            }
 
             return DocumentLoad.Ok(sourceRoot, indexPath, roots, resolved, diagnostics, parseFatalCount);
         }

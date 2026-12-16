@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Cyberdyne.Knowledge;
+using Cyberdyne.Rules;
 using Cyberdyne.Storage;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -124,10 +125,23 @@ public sealed class WorkspaceResources
         CancellationToken cancellationToken)
     {
         var workspace = await GetWorkspaceAsync(store, workspaceContext, cancellationToken);
-        var resource = McpCatalog.Resources.QueryView(Uri.UnescapeDataString(viewName));
-        var text = workspace is null
-            ? "# Query view\n\nWorkspace was not found."
-            : await renderer.RenderByResourceAsync(workspace, resource, cancellationToken);
+        var unescapedViewName = Uri.UnescapeDataString(viewName);
+        var resource = McpCatalog.Resources.QueryView(unescapedViewName);
+        string text;
+        if (workspace is null)
+        {
+            text = "# Query view\n\nWorkspace was not found.";
+        }
+        else
+        {
+            text = await renderer.RenderByResourceAsync(workspace, resource, cancellationToken);
+            if (string.Equals(unescapedViewName.Trim(), "rules", StringComparison.OrdinalIgnoreCase)
+                && text.StartsWith("# Query view not found", StringComparison.Ordinal)
+                && workspaceContext.GetService<RulesViewRenderer>() is { } rulesViewRenderer)
+            {
+                text = rulesViewRenderer.Render(workspace);
+            }
+        }
         return TextResource(resource, "text/markdown", text);
     }
 

@@ -3,6 +3,7 @@ using Cyberdyne.Hosting;
 using Cyberdyne.Knowledge;
 using Cyberdyne.Logging;
 using Cyberdyne.Mcp;
+using Cyberdyne.Rules;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
 using Cyberdyne.Workspaces;
@@ -100,6 +101,8 @@ static async Task RunWebAsync(
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<WorkspaceStore>();
     builder.Services.AddSingleton<WorkspaceRollupService>();
+    builder.Services.AddSingleton<CyberdyneRulesEngine>();
+    builder.Services.AddSingleton<RulesViewRenderer>();
     builder.Services.AddSingleton<KnowledgeIndexService>();
     builder.Services.AddSingleton<KnowledgePathRuleService>();
     builder.Services.AddSingleton<KnowledgeMutationService>();

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Cyberdyne.Knowledge;
 using Cyberdyne.Logging;
+using Cyberdyne.Rules;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
 using Microsoft.AspNetCore.Antiforgery;
@@ -184,6 +185,29 @@ public static class WorkspaceHttpEndpoints
         if (string.IsNullOrWhiteSpace(reviewerId))
         {
             reviewerId = "ui-reviewer";
+        }
+
+        if (accept)
+        {
+            var services = request.HttpContext.RequestServices;
+            var existingTask = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken);
+            try
+            {
+                await TaskGateEvaluator.EnforceAsync(
+                    services.GetService<CyberdyneRulesEngine>(),
+                    services.GetService<WorkspaceStore>(),
+                    services.GetService<GitRepoInspector>(),
+                    services.GetService<KnowledgePathRuleService>(),
+                    workspaceKey,
+                    RulesWorkflows.TaskReviewAccept,
+                    new RuleCallerContext("ui", reviewerId, null),
+                    existingTask,
+                    cancellationToken: cancellationToken);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return TypedResults.BadRequest(ex.Message);
+            }
         }
 
         await tasks.ReviewTaskAsync(

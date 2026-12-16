@@ -43,4 +43,7 @@ public sealed class McpWorkspaceContext(IHttpContextAccessor httpContextAccessor
             ? null
             : $"{request.Scheme}://{request.Host}{request.PathBase}";
     }
+
+    public T? GetService<T>() where T : class =>
+        httpContextAccessor.HttpContext?.RequestServices?.GetService(typeof(T)) as T;
 }
