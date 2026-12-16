@@ -25,7 +25,7 @@
 
 <div class="worktree-board">
     <header>
-        <h1>Worktrees</h1><small class="count">@_visible.Count</small>
+        <small class="count">@_visible.Count worktrees</small>
         <small class="sync" title="@RemoteHint" role="status">
             @if (_checking) { <text>Checking GitHub…</text> }
             else if (_remote?.Error is { } reason) { <text>@reason @(_remote.Snapshot is null ? "" : "· cached")</text> }

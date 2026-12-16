@@ -4,11 +4,9 @@
 @inject IJSRuntime JS
 
 <main class="canvas ideas">
-    <h1 class="inbox-title">Ideas</h1>
-    <p class="idea-lede">Capture now. Pick one up when you want to shape it.</p>
 
     <form class="idea-capture" @onsubmit="Capture" @onsubmit:preventDefault>
-        <input aria-label="New idea" placeholder="Capture an idea and press Enter" @bind="Draft" @bind:event="oninput" />
+        <input id="capture-idea" aria-label="New idea" placeholder="Capture an idea and press Enter" @bind="Draft" @bind:event="oninput" />
         <button type="button" class="notes-toggle" aria-expanded="@ShowNotes" title="Add notes" @onclick="() => ShowNotes = !ShowNotes">@(ShowNotes ? "No notes" : "+ Notes")</button>
         <button class="primary" type="submit" disabled="@(Busy || string.IsNullOrWhiteSpace(Draft))"><Glyph Name="Idea" Size="15" />Capture</button>
         @if (ShowNotes)

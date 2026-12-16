@@ -34,6 +34,16 @@ public partial class Home
     private bool Knowledge => Tab is "documents" or "knowledge";
     private bool Ideas => Tab == "ideas";
     private string IdeasLink => WorkspaceLink("ideas");
+    private bool CreateIdea;
+    private string CreateUrl(bool idea) => idea ? IdeasLink + "#capture-idea" : WorkspaceLink("tasks") + "&newTask=1";
+    private string DetailKey => Tab == "tasks" ? $"tasks:{Current?.Key}" : Nav.Uri;
+    private string PageName => DirectoryPage ? "Workspaces" : Knowledge ? "Knowledge" :
+        Links.FirstOrDefault(link => link.Item1 == Tab).Item2 ?? Tab switch
+        {
+            "portfolio" => "Control Center",
+            "mcp" => "MCP setup",
+            _ => System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Tab)
+        };
     private string SwitchTab => Knowledge ? "documents" : Current is null ? "inbox" : Tab;
     private string InboxLink => ReturnUrl ?? (Current is null ? "/" : WorkspaceUiFormatting.TabUrl(Current.Key,"inbox"));
     private string KnowledgeLink => WorkspaceLink("documents");

@@ -24,29 +24,39 @@
     <div class="review-box @WorkspaceUiFormatting.ReviewBoxClass(Task.State)">
         @if (Task.Review is not null)
         {
-            @if (!string.IsNullOrWhiteSpace(Task.Review.Summary))
-            {
-                <div class="review-summary"><strong>Summary:</strong> @Task.Review.Summary</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(Task.Review.DiffSummary))
-            {
-                <div><strong>Diff:</strong> @Task.Review.DiffSummary</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(Task.Review.TestsRun))
-            {
-                <div><strong>Tests run:</strong> <code>@Task.Review.TestsRun</code></div>
-            }
+            <details class="review-artifacts" open="@(Task.State != TaskLeaseStates.Completed)">
+                <summary>Review summary</summary>
+                @if (!string.IsNullOrWhiteSpace(Task.Review.Summary))
+                {
+                    <div class="review-summary"><strong>Summary:</strong> @Task.Review.Summary</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(Task.Review.DiffSummary))
+                {
+                    <div><strong>Diff:</strong> @Task.Review.DiffSummary</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(Task.Review.TestsRun))
+                {
+                    <div><strong>Tests run:</strong> <code>@Task.Review.TestsRun</code></div>
+                }
+            </details>
             @if (Task.Review.Artifacts.Count > 0)
             {
-                <div>
-                    <strong>Artifacts:</strong>
+                <details class="review-artifacts">
+                    <summary>Artifacts (@Task.Review.Artifacts.Count)</summary>
                     <div class="tool-chip-row">
                         @foreach (var artifact in Task.Review.Artifacts)
                         {
-                            <span class="tool-chip">@artifact</span>
+                            @if (Uri.TryCreate(artifact, UriKind.Absolute, out var link) && link.Scheme is "http" or "https")
+                            {
+                                <a href="@artifact" target="_blank" rel="noopener noreferrer">@artifact</a>
+                            }
+                            else
+                            {
+                                <span class="tool-chip" title="@artifact">@System.IO.Path.GetFileName(artifact)</span>
+                            }
                         }
                     </div>
-                </div>
+                </details>
             }
             @if (!string.IsNullOrWhiteSpace(Task.Review.Feedback))
             {

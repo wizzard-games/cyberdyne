@@ -18,6 +18,7 @@ window.workspaceUI = (() => {
     document.addEventListener("click", event => {
         const button = event.target.closest("button,a");
         if (!button || !shell()) return;
+        if (button.hash === "#capture-idea") document.getElementById("capture-idea")?.focus();
         if (button.matches("[data-sidebar]")) toggle();
         if (button.matches("[data-expand]")) setSidebar(false);
         if (button.dataset.dialog) document.getElementById(button.dataset.dialog).showModal();
@@ -182,9 +183,37 @@ window.workspaceUI = (() => {
         sync: url => {
             if (!shell() || url === previous) return;
             previous = url;
+            if (location.hash === "#capture-idea") document.getElementById("capture-idea")?.focus();
             setSidebar(phone.matches || collapsed);
             document.querySelector(".tree .active")?.scrollIntoView({block:"nearest"});
             document.querySelector(".file-tabs .active")?.scrollIntoView({inline:"nearest",block:"nearest"});
         }
     };
 })();
+
+// Measure the rendered Markdown, including wrapping, images and initially closed folds.
+customElements.define("task-description", class extends HTMLElement {
+    connectedCallback() {
+        // Blazor attaches the custom element before inserting its children.
+        this.frame = requestAnimationFrame(() => this.measure());
+    }
+    measure() {
+        const body = this.querySelector(".task-markdown");
+        const toggle = this.lastElementChild;
+        if (!body || !toggle) return;
+        this.observer = new ResizeObserver(() => {
+            toggle.hidden = body.scrollHeight <= parseFloat(getComputedStyle(this).getPropertyValue("--preview-height"));
+        });
+        this.observer.observe(body);
+        toggle.onclick = () => {
+            const expanded = this.toggleAttribute("expanded");
+            if (!expanded) this.scrollIntoView({block:"nearest"});
+            toggle.setAttribute("aria-expanded", String(expanded));
+            toggle.textContent = expanded ? "Show less" : "Show full description";
+        };
+    }
+    disconnectedCallback() {
+        cancelAnimationFrame(this.frame);
+        this.observer?.disconnect();
+    }
+});

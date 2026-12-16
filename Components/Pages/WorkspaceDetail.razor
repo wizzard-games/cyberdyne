@@ -30,19 +30,7 @@
 else
 {
     <div class="workspace-main">
-            @if (IsTasksSection)
-            {
-                <div class="filter-pills" role="navigation" aria-label="Tasks views" style="margin-bottom:16px;">
-                    <a class="filter-pill @(ActiveTab == "tasks" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "tasks")">
-                        Board <span class="pill-count">@_counts.TotalTasks</span>
-                    </a>
-                    <a class="filter-pill" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "inbox")">Inbox</a>
-                    <a class="filter-pill @(ActiveTab == "assets" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "assets")">
-                        Assets <span class="pill-count">@_assetTotalCount</span>
-                    </a>
-                </div>
-            }
-            else if (IsKnowledgeSection)
+            @if (IsKnowledgeSection)
             {
                 <div class="filter-pills" role="navigation" aria-label="Knowledge views" style="margin-bottom:16px;">
                     <a class="filter-pill @(ActiveTab is "documents" or "knowledge" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "documents")">
@@ -99,10 +87,8 @@ else
     private IReadOnlyList<KnowledgeDeadLink> _deadLinks = [];
     private IReadOnlyList<WorkspaceSkillSummary> _skills = [];
     private IReadOnlyList<AgentTask> _tasks = [];
-    private WorkspaceTaskCounts _counts = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
     private IReadOnlyList<KnowledgeSuggestion> _suggestions = [];
     private int _pendingSuggestionCount;
-    private int _assetTotalCount;
 
     private AgentTask? _selectedTask;
     private KnowledgeTagModel? _tagModel;
@@ -120,7 +106,7 @@ else
     private bool ShowCreateTask;
     private KnowledgeTagSort TagSort = KnowledgeTagSort.Name;
 
-    private bool IsTasksSection => ActiveTab is "tasks" or "inbox" or "assets";
+    [Parameter] public string Location { get; set; } = "";
     private bool IsKnowledgeSection => ActiveTab is "documents" or "knowledge" or "suggestions" or "tags" or "dead-links";
 
     protected override async Task OnParametersSetAsync()
@@ -156,8 +142,6 @@ else
 
         var rollup = await Rollups.GetWorkspaceRollupAsync(_workspace);
         _tasks = rollup.Tasks;
-        _counts = rollup.Counts;
-        _assetTotalCount = AssetsGallery.Count(_tasks, "");
         _suggestions = await KnowledgeSuggestions.ListAsync(WorkspaceKey);
         _pendingSuggestionCount = _suggestions.Count(s => s.Status == KnowledgeSuggestionStatuses.Pending);
 
@@ -174,7 +158,7 @@ else
         SearchQuery = GetQueryParam("search", "");
         SelectedKind = GetQueryParam("kind", "");
         SelectedSuggestionId = GetQueryParam("suggestionId", null);
-        var uriQuery = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
+        var uriQuery = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Location).Query);
         SelectedSuggestionStatus = uriQuery.TryGetValue("suggestionStatus", out var statusVal)
             ? statusVal.ToString()
             : KnowledgeSuggestionStatuses.Pending;
@@ -192,10 +176,13 @@ else
         var effectiveTaskId = !string.IsNullOrWhiteSpace(SelectedTaskId)
             ? SelectedTaskId
             : ActiveTab == "tasks" ? FilteredTasks.FirstOrDefault()?.TaskId : null;
-        _selectedTask = !string.IsNullOrWhiteSpace(effectiveTaskId)
+        var location = Location;
+        var selected = !string.IsNullOrWhiteSpace(effectiveTaskId)
             ? await TaskLeases.GetTaskAsync(WorkspaceKey, effectiveTaskId)
             : null;
 
+        if (Location != location) return;
+        _selectedTask = selected;
         _tagModel = ActiveTab == "tags" && _knowledge?.State == "indexed" && _workspace is not null
             ? await KnowledgeIndex.GetTagModelAsync(_workspace, TagSort)
             : null;
@@ -225,10 +212,8 @@ else
         _deadLinks = [];
         _skills = [];
         _tasks = [];
-        _counts = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
         _suggestions = [];
         _pendingSuggestionCount = 0;
-        _assetTotalCount = 0;
         _selectedTask = null;
         _selectedSuggestionPreview = null;
         _tagModel = null;
@@ -241,7 +226,7 @@ else
 
     private string GetQueryParam(string key, string? defaultValue)
     {
-        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var uri = Navigation.ToAbsoluteUri(Location);
         return QueryHelpers.ParseQuery(uri.Query).TryGetValue(key, out var val) ? val.ToString() : defaultValue ?? "";
     }
 }
