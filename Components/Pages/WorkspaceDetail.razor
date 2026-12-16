@@ -107,10 +107,19 @@ else
     private KnowledgeTagSort TagSort = KnowledgeTagSort.Name;
 
     [Parameter] public string Location { get; set; } = "";
+    /// <summary>The page raises this when a Task changed, to reload the Tasks at the same location.</summary>
+    [Parameter] public int Revision { get; set; }
+    private string? _loadedLocation;
     private bool IsKnowledgeSection => ActiveTab is "documents" or "knowledge" or "suggestions" or "tags" or "dead-links";
 
     protected override async Task OnParametersSetAsync()
     {
+        if (_workspace is not null && Location == _loadedLocation)
+        {
+            await RefreshTasksAsync(_workspace);
+            return;
+        }
+
         var workspaceChanged = !string.Equals(_loadedWorkspaceKey, WorkspaceKey, StringComparison.Ordinal);
         var forceRefresh = string.Equals(GetQueryParam("refresh", ""), "1", StringComparison.Ordinal);
 
@@ -149,6 +158,17 @@ else
         await HydrateActiveTabAsync();
     }
 
+    /// <summary>Keeps the open Task open. The list order follows each update, so its first row changes.</summary>
+    private async Task RefreshTasksAsync(WorkspaceRecord workspace)
+    {
+        var location = Location;
+        var rollup = await Rollups.GetWorkspaceRollupAsync(workspace);
+        var selected = _selectedTask is { } open ? await TaskLeases.GetTaskAsync(workspace.Key, open.TaskId) : null;
+        if (Location != location) return;
+        _tasks = rollup.Tasks;
+        _selectedTask = selected;
+    }
+
     private void ParseQueryParameters()
     {
         var tab = GetQueryParam("tab", "overview");
@@ -183,6 +203,7 @@ else
 
         if (Location != location) return;
         _selectedTask = selected;
+        _loadedLocation = location;
         _tagModel = ActiveTab == "tags" && _knowledge?.State == "indexed" && _workspace is not null
             ? await KnowledgeIndex.GetTagModelAsync(_workspace, TagSort)
             : null;

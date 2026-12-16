@@ -51,6 +51,18 @@ public sealed class ResourceChangeNotifier
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceKey);
         ArgumentNullException.ThrowIfNull(resourceUris);
 
+        return AddSubscription(workspaceKey, resourceUris, resourcesListChanged);
+    }
+
+    /// <summary>Receives each Task change in every workspace, including workspaces created later. For the web UI only.</summary>
+    public ResourceChangeSubscription SubscribeToAllTasks() =>
+        AddSubscription(workspaceKey: null, [TasksBoardUri], resourcesListChanged: false);
+
+    private ResourceChangeSubscription AddSubscription(
+        string? workspaceKey,
+        IEnumerable<string> resourceUris,
+        bool resourcesListChanged)
+    {
         var watched = new HashSet<string>(
             resourceUris.Where(IsSupportedResourceUri),
             StringComparer.OrdinalIgnoreCase);
@@ -110,7 +122,8 @@ public sealed class ResourceChangeNotifier
         var changedUris = uris.ToArray();
         foreach (var entry in _subscriptions.Values)
         {
-            if (!string.Equals(entry.WorkspaceKey, workspaceKey, StringComparison.OrdinalIgnoreCase))
+            if (entry.WorkspaceKey is not null
+                && !string.Equals(entry.WorkspaceKey, workspaceKey, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -131,7 +144,7 @@ public sealed class ResourceChangeNotifier
     }
 
     private sealed record SubscriptionEntry(
-        string WorkspaceKey,
+        string? WorkspaceKey,
         HashSet<string> WatchedUris,
         bool ResourcesListChanged,
         Channel<ResourceChange> Channel);

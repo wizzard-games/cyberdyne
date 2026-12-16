@@ -468,12 +468,15 @@ public sealed class McpTests
 
         using var sub = notifier.Subscribe("cyberdyne", [detailUri, ResourceChangeNotifier.TasksBoardUri]);
         using var otherWorkspaceSub = notifier.Subscribe("other", [detailUri, ResourceChangeNotifier.TasksBoardUri]);
+        using var everyWorkspace = notifier.SubscribeToAllTasks();
 
         var claimed = await tasks.ClaimTaskAsync("cyberdyne", task.TaskId, "agent-1");
         Assert.True(board.Reader.TryRead(out var updated) && !updated.TaskCreated);
         Assert.Equal(new ResourceChange(detailUri), await sub.Reader.ReadAsync());
         Assert.Equal(new ResourceChange(ResourceChangeNotifier.TasksBoardUri), await sub.Reader.ReadAsync());
         Assert.False(otherWorkspaceSub.Reader.TryRead(out _));
+        Assert.Equal(new ResourceChange(ResourceChangeNotifier.TasksBoardUri), await everyWorkspace.Reader.ReadAsync());
+        Assert.False(everyWorkspace.Reader.TryRead(out _));
 
         await tasks.SubmitForReviewAsync("cyberdyne", task.TaskId, claimed.LeaseToken!, "Ready");
         await tasks.ReviewTaskAsync("cyberdyne", task.TaskId, "ui-reviewer", accept: true, "Ship it");

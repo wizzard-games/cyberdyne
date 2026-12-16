@@ -74,7 +74,7 @@
             <div class="stack" style="gap: 12px;">
                 @foreach (var req in openRequests)
                 {
-                    <TaskInputRequestCard WorkspaceKey="@WorkspaceKey" Task="@Task" Request="@req" ReturnTab="tasks" />
+                    <TaskInputRequestCard @key="req.RequestId" WorkspaceKey="@WorkspaceKey" Task="@Task" Request="@req" ReturnTab="tasks" />
                 }
             </div>
         </div>
