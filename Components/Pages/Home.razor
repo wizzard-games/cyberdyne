@@ -13,12 +13,15 @@
 @inject KnowledgeIndexService Index
 @inject KnowledgeDocumentContentService Content
 @inject IJSRuntime JS
+@inject Cyberdyne.Mcp.ResourceChangeNotifier Changes
+@inject ILogger<Home> Log
+@implements IDisposable
 
-<PageTitle>@(Sidecars ? "Sidecars" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Files ? "Files" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Sidecars ? "Sidecars" : Pages ? "Pages" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Files ? "Files" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
-<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Diff ? "diff-shell" : "") @(Editor ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
+<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Pages ? "pages-shell" : "") @(Diff ? "diff-shell" : "") @(Editor ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
     <aside class="shell-side">
         <button class="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" data-sidebar>
             <Glyph Name="left" Size="16" />
@@ -57,6 +60,7 @@
             <a href="@WorkspaceLink("tasks")" title="Tasks" aria-label="Tasks" data-page="Tasks" aria-current="@(Tab == "tasks" ? "page" : null)"><Glyph Name="Review" /><span>Tasks</span></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
             <a href="@WorkspaceLink("files")" title="Files" aria-label="Files" data-page="Files" aria-current="@(Files ? "page" : null)"><Glyph Name="folder" /><span>Files</span></a>
+            <a href="@WorkspaceLink("pages")" title="Pages" aria-label="Pages" data-page="Pages" aria-current="@(Pages ? "page" : null)"><Glyph Name="Pages" /><span>Pages</span></a>
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
             <a href="@WorkspaceLink("worktrees")" title="Worktrees" aria-label="Worktrees" data-page="Worktrees" aria-current="@(Worktrees ? "page" : null)"><Glyph Name="branch" /><span>Worktrees</span></a>
             <a href="@WorkspaceLink("diff")" title="Diff" aria-label="Diff" data-page="Diff" aria-current="@(Diff ? "page" : null)"><Glyph Name="Diff" /><span>Diff</span></a>
@@ -88,6 +92,10 @@
         else if (Worktrees)
         {
             <SectionOutlet SectionName="worktree-filters" />
+        }
+        else if (Pages)
+        {
+            <SectionOutlet SectionName="page-files" />
         }
         else if (Diff)
         {
@@ -138,6 +146,10 @@
         {
             <WorkspaceWorktreesTab @key="Nav.Uri" Workspace="Current" />
         }
+        else if (Pages && Current is not null)
+        {
+            <WorkspacePagesTab @key="Nav.Uri" Workspace="Current" Page="@PagePath" />
+        }
         else if (Diff && Current is not null)
         {
             <WorkspaceDiffTab @key="Nav.Uri" Workspace="Current" Tasks="PortfolioData.Workspaces.First(w => w.Workspace == Current).Tasks" />
@@ -169,7 +181,7 @@
                     </section>
                     @if (Selected is { } selected)
                     {
-                        <WorkspaceInboxTab @key="selected" WorkspaceKey="@selected.Workspace.Key" SelectedItem="@selected.Item" Global="@(Current is null)" CloseUrl="@MailUrl(Filter)" />
+                        <WorkspaceInboxTab @key="(selected.Workspace.Key, selected.Item.ItemId)" WorkspaceKey="@selected.Workspace.Key" SelectedItem="@selected.Item" Global="@(Current is null)" CloseUrl="@MailUrl(Filter)" />
                     }
                 </div>
             </main>
@@ -187,7 +199,7 @@
             <main class="other @(Tab == "tasks" ? "tasks-page" : "")">
                 @if (DirectoryPage) { <Workspaces /> }
                 else if (Current is null) { <Portfolio /> }
-                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="DetailKey" Location="@Nav.Uri" /> }
+                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="DetailKey" Location="@Nav.Uri" Revision="Revision" /> }
             </main>
         }
     </div>

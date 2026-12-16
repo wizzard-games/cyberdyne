@@ -36,13 +36,14 @@ public partial class WorkspaceOverviewTab : IDisposable
         var query = QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query);
         _validate = query.GetValueOrDefault("validateStrict") == "1";
         _activity = query.GetValueOrDefault("view") == "activity";
-        _inbox = WorkspaceInbox.BuildItems(Data.Tasks);
         if (string.IsNullOrWhiteSpace(Workspace.RootPath))
         {
             _trees = [];
             _commits = [];
         }
     }
+
+    protected override void OnParametersSet() => _inbox = WorkspaceInbox.BuildItems(Data.Tasks);
 
     // The initial response only needs the Task rollup already held by the shell.
     protected override async Task OnAfterRenderAsync(bool firstRender)

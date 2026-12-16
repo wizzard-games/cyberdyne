@@ -11,7 +11,7 @@
     var hours = filtered.ToLookup(e => e.Hour);
     var peak = Math.Max(1, hours.Select(h => h.Count()).DefaultIfEmpty().Max());
     var visible = _hour is int hour ? hours[hour].ToArray() : filtered;
-    var selected = visible.FirstOrDefault(e => e == _selected) ?? visible.FirstOrDefault();
+    var selected = visible.FirstOrDefault(e => e.Id == _selected?.Id) ?? visible.FirstOrDefault();
 }
 <section class="chart">
     <small>@Data.Workspace.Name · @_start.LocalDateTime.ToString("dd MMM HH:mm") – @_now.LocalDateTime.ToString("dd MMM HH:mm")</small>
@@ -110,11 +110,12 @@
 
     private sealed record Item(int Hour, DateTimeOffset Time, AgentTask? Task, GitRefSummary? Commit)
     {
+        public string Id => Task?.TaskId ?? Commit!.Sha;
         public string Title => Task?.Title ?? Commit?.Subject ?? "Untitled commit";
         public string Kind => Task is null ? "Commit" : $"Task · {TaskSignOffRules.FormatState(Task.State)}";
     }
 
-    private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+    private DateTimeOffset _now;
     private DateTimeOffset _start => _now.AddHours(-48);
     private string _filter = "All activity";
     private int? _hour;
@@ -125,6 +126,7 @@
 
     protected override void OnParametersSet()
     {
+        _now = DateTimeOffset.UtcNow;
         int Slot(DateTimeOffset time) => Math.Min(47, (int)(time - _start).TotalHours);
         _events = Data.Tasks.Select(t => new Item(Slot(t.UpdatedAt), t.UpdatedAt, t, null))
             .Concat((Commits ?? []).Where(c => c.CommittedAt.HasValue)

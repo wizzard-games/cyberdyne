@@ -193,7 +193,7 @@
     }
     private Task NotifyChanged() => Changed.InvokeAsync();
     private string Render(EditorFile file) => !file.Dirty ? file.View.RenderedHtml :
-        KnowledgeDocumentContentService.RenderMarkdown(file.Text,file.View.LinkPreviews,
+        KnowledgeDocumentContentService.RenderMarkdown(Session.Workspace,file.View.Detail,file.Text,file.View.LinkPreviews,
             id=>WorkspaceUiFormatting.DocumentUrlFor(Session.Workspace.Key,id));
     protected override async Task OnAfterRenderAsync(bool firstRender) =>
         await JS.InvokeVoidAsync("workspaceUI.syncOutline");

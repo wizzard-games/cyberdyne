@@ -1,4 +1,5 @@
 using Cyberdyne.Components.Workspace;
+using Cyberdyne.Mcp;
 using Cyberdyne.Workspaces;
 using Cyberdyne.Storage;
 using Microsoft.AspNetCore.Components;
@@ -14,6 +15,7 @@ public partial class Home
     [SupplyParameterFromQuery(Name="docId")] public string? DocumentId { get; set; }
     [SupplyParameterFromQuery(Name="item")] public string? ItemId { get; set; }
     [SupplyParameterFromQuery(Name="inboxKind")] public string? InboxKind { get; set; }
+    [SupplyParameterFromQuery(Name="page")] public string? PagePath { get; set; }
 
     private sealed record Row(WorkspaceRecord Workspace, WorkspaceInboxItem Item);
     private WorkspacePortfolioRollup? PortfolioData;
@@ -30,6 +32,7 @@ public partial class Home
     private bool Sidecars => Tab == "sidecars";
     private bool Worktrees => Tab == "worktrees";
     private bool Diff => Tab == "diff";
+    private bool Pages => Tab == "pages";
     private bool Inbox => Tab == "inbox";
     private bool Knowledge => Tab is "documents" or "knowledge";
     private bool Files => Tab == "files";
@@ -100,6 +103,60 @@ public partial class Home
     private void GoFile(string id) => Nav.NavigateTo(WorkspaceUiFormatting.DocumentUrlFor(Current!.Key,id,Session!.Tab));
     private Task ShowCreate() => Desk?.ShowCreate() ?? Task.CompletedTask;
 
+    private static readonly TimeSpan BurstWindow = TimeSpan.FromMilliseconds(250);
+    private readonly CancellationTokenSource lifetime = new();
+    private int Revision;
+
+    protected override void OnInitialized()
+    {
+        // Subscribe before the first load, so no change is lost between the two. Prerendering has no page to update.
+        if (RendererInfo.IsInteractive) _ = ListenAsync(Changes.SubscribeToAllTasks(), lifetime.Token);
+    }
+
+    private async Task ListenAsync(ResourceChangeSubscription subscription, CancellationToken token)
+    {
+        using var _ = subscription;
+        try
+        {
+            while (await subscription.Reader.WaitToReadAsync(token))
+            {
+                // One agent action can publish several changes: reload once for all of them.
+                await Task.Delay(BurstWindow, token);
+                while (subscription.Reader.TryRead(out var _)) { }
+                try
+                {
+                    var portfolio = await Rollups.GetPortfolioRollupAsync(cancellationToken: token);
+                    token.ThrowIfCancellationRequested();
+                    ShowTasks(portfolio, Current?.Key);
+                    Selected = Scoped.FirstOrDefault(r => r.Workspace.Key == Selected?.Workspace.Key && r.Item.ItemId == Selected.Item.ItemId);
+                    if (Selected is null) ReturnUrl = null;
+                    Revision++;
+                    StateHasChanged();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Log.LogWarning(ex, "Live Task update failed. The next change tries again.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void ShowTasks(WorkspacePortfolioRollup portfolio, string? key)
+    {
+        PortfolioData=portfolio;
+        All=portfolio.Workspaces.SelectMany(w=>WorkspaceInbox.BuildItems(w.Tasks).Select(i=>new Row(w.Workspace,i)))
+            .OrderByDescending(r=>r.Item.CreatedAt).ToList();
+        Current=portfolio.Workspaces.FirstOrDefault(r=>r.Workspace.Key==key)?.Workspace;
+        Scoped=key is null?All:All.Where(r=>r.Workspace.Key==key).ToList();
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+
     private int generation;
     protected override async Task OnParametersSetAsync()
     {
@@ -116,13 +173,9 @@ public partial class Home
         if (portfolio is null || tab=="inbox" || (tab=="overview" && !Overview) || key!=Current?.Key)
             portfolio=await Rollups.GetPortfolioRollupAsync();
         if (request!=generation) return;
-        PortfolioData=portfolio;
+        ShowTasks(portfolio,key);
         DirectoryPage=directory;
         Problem=null;
-        All=portfolio.Workspaces.SelectMany(w=>WorkspaceInbox.BuildItems(w.Tasks).Select(i=>new Row(w.Workspace,i)))
-            .OrderByDescending(r=>r.Item.CreatedAt).ToList();
-        Current=portfolio.Workspaces.FirstOrDefault(r=>r.Workspace.Key==key)?.Workspace;
-        Scoped=key is null?All:All.Where(r=>r.Workspace.Key==key).ToList();
         Tab=tab;
         if (key is not null && Current is null) { Problem="Workspace not found."; return; }
         if (Inbox)
