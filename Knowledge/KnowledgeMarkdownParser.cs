@@ -937,7 +937,7 @@ public sealed partial class KnowledgeMarkdownParser
     [GeneratedRegex(@"(?<!!)\[(?<label>[^\]]+)\]\((?<target>[^)\s]+)(?:\s+""[^""]*"")?\)")]
     private static partial Regex MarkdownLinkRegex();
 
-    [GeneratedRegex(@"\[\[(?<target>[^\]|]+)(?:\|(?<label>[^\]]+))?\]\]")]
+    [GeneratedRegex(@"(?<!!)\[\[(?<target>[^\]|]+)(?:\|(?<label>[^\]]+))?\]\]")]
     private static partial Regex WikiLinkRegex();
 
     [GeneratedRegex(@"\s+")]

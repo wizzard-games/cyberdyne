@@ -91,10 +91,15 @@ public sealed class WorkspaceResources
         }
 
         var detail = await knowledgeIndex.GetDocumentDetailAsync(workspace, document.Id, cancellationToken);
-        return TextResource(
-            conceptUri,
-            "text/markdown",
-            detail?.Content ?? "# Concept\n\nContent was not found.");
+        if (detail is null)
+        {
+            return TextResource(conceptUri, "text/markdown", "# Concept\n\nContent was not found.");
+        }
+
+        var content = workspaceContext.GetService<KnowledgeTransclusionService>() is { } transclusion
+            ? await transclusion.ExpandAsync(workspace, detail.Content, detail.VirtualPath, preserveFrontMatter: true, cancellationToken)
+            : detail.Content;
+        return TextResource(conceptUri, "text/markdown", content);
     }
 
     [McpServerResource(UriTemplate = McpCatalog.Resources.KnowledgeDiagnostics, Name = "Knowledge Diagnostics", MimeType = "application/json")]
