@@ -137,7 +137,6 @@ static async Task RunWebAsync(
                 Title = "Cyberdyne",
                 Version = "0.1.0"
             };
-            options.ServerInstructions = WorkspaceOnboardingProfile.ServerInstructions;
             options.Capabilities = new ServerCapabilities
             {
                 Resources = new ResourcesCapability { Subscribe = true }
@@ -145,7 +144,18 @@ static async Task RunWebAsync(
             options.Filters.Request.ReadResourceFilters.Add(WorkspaceSkillsService.CreateSkillResourceReadFilter());
             options.Filters.Request.CallToolFilters.Add(TaskWorkflowTools.CreateRefusalFilter());
         })
-        .WithHttpTransport(options => options.Stateless = true)
+        .WithHttpTransport(options =>
+        {
+            options.Stateless = true;
+            // Stateless mode builds fresh server options for each request, so each workspace gets its own instructions.
+            options.ConfigureSessionOptions = async (context, serverOptions, cancellationToken) =>
+            {
+                var workspace = await context.RequestServices.GetRequiredService<WorkspaceStore>()
+                    .GetWorkspaceAsync(context.Request.RouteValues["workspaceKey"]?.ToString() ?? "", cancellationToken);
+                var profile = await WorkspaceOnboardingProfile.ReadAsync(workspace, cancellationToken);
+                serverOptions.ServerInstructions = profile.ServerInstructions;
+            };
+        })
         .WithMcpApps()
         .WithSkills(WorkspaceSkillsService.ConfigureSkills)
         .WithSubscriptionsListenHandler(ResourceSubscriptionHandler.HandleListenAsync)

@@ -11,6 +11,8 @@ namespace Cyberdyne.Mcp;
 public sealed class WorkspaceTools
 {
     [McpServerTool]
+    // Claude Code defers MCP tools behind a search step. Agents call this one first, so it loads upfront.
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description("Returns a compact index of the current Cyberdyne workspace and available cyberdyne:// resources.")]
     public static async Task<string> workspace_index(
         WorkspaceStore store,

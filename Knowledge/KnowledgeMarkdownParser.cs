@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Cyberdyne.Markdown;
+using Cyberdyne.Workspaces;
 
 namespace Cyberdyne.Knowledge;
 
@@ -811,6 +812,20 @@ public sealed partial class KnowledgeMarkdownParser
                 root,
                 relativePath,
                 "okf"));
+        }
+
+        if (string.Equals(kind, "workspace_index", StringComparison.OrdinalIgnoreCase)
+            && WorkspaceOnboardingProfile.ComposeServerInstructions(frontMatter.GetScalar("instructions")).Length is var length
+            && length > WorkspaceOnboardingProfile.ServerInstructionsLimit)
+        {
+            diagnostics.Add(Diagnostic(
+                "SERVER_INSTRUCTIONS_TOO_LONG",
+                "warning",
+                $"The server instructions are {length} characters with the built-in bootstrap text. Claude Code cuts them after {WorkspaceOnboardingProfile.ServerInstructionsLimit}, so agents do not see the last rules.",
+                root,
+                relativePath,
+                "frontmatter",
+                "Shorten the 'instructions' field, or move detail to a doc or a skill."));
         }
 
         var legacyId = frontMatter.GetScalar("id");
