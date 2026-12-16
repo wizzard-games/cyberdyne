@@ -12,6 +12,9 @@ public sealed record WorkspaceOnboardingProfile(
 {
     public const string RelativePath = ".cyberdyne/index.md";
 
+    /// <summary>Claude Code cuts server instructions past this many characters (v2.1.296 and later; 2,048 before).</summary>
+    public const int ServerInstructionsLimit = 4096;
+
     public const string DefaultIntro =
         "You are working in a Cyberdyne workspace. Call workspace_index first, then read only the listed cyberdyne:// resources that are relevant.";
 
@@ -29,8 +32,20 @@ public sealed record WorkspaceOnboardingProfile(
         DefaultResources,
         "Use Cyberdyne as the project boundary before loading broader context.");
 
-    public static string ServerInstructions =>
+    private const string BaseServerInstructions =
         $"{DefaultIntro} Start with the compact index, then progressively disclose only relevant resources.";
+
+    /// <summary>The workspace's own rules, from the <c>instructions:</c> frontmatter field.</summary>
+    public string? Instructions { get; init; }
+
+    /// <summary>
+    /// The MCP server instructions. A client loads them at session start, before any tool call, so this is where
+    /// a workspace's strict rules go. The bootstrap text always comes first: a workspace can add to it, not drop it.
+    /// </summary>
+    public string ServerInstructions => ComposeServerInstructions(Instructions);
+
+    public static string ComposeServerInstructions(string? instructions) =>
+        Clean(instructions) is { } rules ? $"{BaseServerInstructions}\n\n{rules}" : BaseServerInstructions;
 
     public string ToAgentContext()
     {
@@ -62,8 +77,15 @@ public sealed record WorkspaceOnboardingProfile(
             return Default;
         }
 
-        var text = await File.ReadAllTextAsync(path, cancellationToken);
-        return Parse(text);
+        try
+        {
+            return Parse(await File.ReadAllTextAsync(path, cancellationToken));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Every MCP request reads the profile, so a locked file must not fail the request.
+            return Default;
+        }
     }
 
     public static WorkspaceOnboardingProfile Parse(string text)
@@ -81,7 +103,10 @@ public sealed record WorkspaceOnboardingProfile(
             return new WorkspaceOnboardingProfile(
                 intro,
                 resources.Length == 0 ? DefaultResources : resources,
-                body.Trim());
+                body.Trim())
+            {
+                Instructions = Clean(frontMatter.GetScalar("instructions"))
+            };
         }
         catch
         {

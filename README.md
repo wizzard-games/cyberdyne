@@ -20,6 +20,22 @@ cyberdyne init --path C:\path\to\your-repo --shared-lib work=C:\work\wiki
 
 Open the repo in Claude Code, Codex, or Antigravity — it connects to `http://localhost:9003/workspaces/<key>/mcp` and starts with `workspace_index`.
 
+### Give agents strict rules at session start
+
+Put short rules in the `instructions:` field of the kb's `.cyberdyne/index.md`. Cyberdyne sends them as the MCP server instructions, after its own bootstrap text. The harness can load them before any tool call, without a `CLAUDE.md`.
+
+```yaml
+type: workspace_index
+title: Workspace Index
+instructions: |
+  - Never push to main.
+  - Run the tests before you submit a review.
+```
+
+- Write the field as text with `|`, not as a YAML list. A list is ignored.
+- Keep it short. Claude Code cuts server instructions after 4,096 characters, and Knowledge validation warns before that text is lost.
+- A change reaches new sessions. Instructions are guidance: use `rules.json` for a gate that must hold.
+
 ### Wake a Codex Desktop thread
 
 Run `cyberdyne codex bind <taskId>` in the target Codex conversation **before** submitting review or asking for input. The command reads `CODEX_THREAD_ID` and the nearest `.mcp.json`. From another shell, pass the Desktop thread UUID explicitly.

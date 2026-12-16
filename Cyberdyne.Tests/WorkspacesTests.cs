@@ -294,7 +294,7 @@ public sealed class WorkspacesTests
 
         Assert.Equal("Start with Cyberdyne.", profile.Intro);
         Assert.Equal(2, profile.Resources.Count);
-        Assert.Contains("workspace_index", WorkspaceOnboardingProfile.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("workspace_index", profile.ServerInstructions, StringComparison.Ordinal);
         Assert.Contains("Body guidance.", profile.ToAgentContext(), StringComparison.Ordinal);
     }
 
