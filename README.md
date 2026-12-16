@@ -64,6 +64,13 @@ cyberdyne init --path C:\path\to\your-repo --claude-desktop
 
 This needs Node.js, because Claude Desktop reaches Cyberdyne through the [`mcp-remote`](https://github.com/punkpeye/mcp-remote) bridge. Start Cyberdyne, then restart Claude Desktop.
 
+## Custom pages
+
+Put `.html` files in `.cyberdyne/pages/` under the workspace root. Cyberdyne serves them at `/workspaces/<key>/pages/`, and a change shows on the next refresh. `index.html` is the page for a folder.
+
+- **Assets:** a page can link to CSS and image files in the same folder tree. The Claude Desktop browser pane blocks those links, so put CSS and images inline for a page you open there. Put scripts and data inline in the HTML: Cyberdyne refuses `.js` and `.json` files, because any website could read them from localhost.
+- **Sandbox:** inline script runs, but it cannot read the Cyberdyne UI, call MCP, or load anything from another workspace or the internet. Cookies, `localStorage` and form posts do not work.
+
 ## Git Diff, Worktrees & Agent CODEOWNERS
 
 Cyberdyne exposes read-only git inspection over both MCP and the Blazor UI:
