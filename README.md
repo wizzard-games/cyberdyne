@@ -20,6 +20,18 @@ cyberdyne init --path C:\path\to\your-repo --shared-lib work=C:\work\wiki
 
 Open the repo in Claude Code, Codex, or Antigravity — it connects to `http://localhost:9003/workspaces/<key>/mcp` and starts with `workspace_index`.
 
+### Where files go in a kb
+
+| Path | Holds | Editor in the web UI |
+|---|---|---|
+| `wiki/` | Knowledge docs | **Knowledge** |
+| All other paths | `index.md`, `PLAN.md`, `TODO.md`, `skills/<name>/SKILL.md`, `ideas/`, `views/` | **Files** |
+
+- The kb root is the folder that the library maps to in `workspace.json`. `cyberdyne init` maps the repo root, so `index.md`, `PLAN.md`, `TODO.md` and `skills/` go in `.cyberdyne/`.
+- A kb can also map to `.cyberdyne/` itself. Then those files go at the kb root, and `workspace.json` must name the `onboarding` path as `index.md`.
+- In a library with no `wiki/` folder, **Knowledge** shows every doc outside `.cyberdyne/`.
+- Links start at the kb root in both editors: `/wiki/dev-loop.md`.
+
 ### Give agents strict rules at session start
 
 Put short rules in the `instructions:` field of the kb's `.cyberdyne/index.md`. Cyberdyne sends them as the MCP server instructions, after its own bootstrap text. The harness can load them before any tool call, without a `CLAUDE.md`.

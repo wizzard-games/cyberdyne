@@ -44,6 +44,35 @@ public class WorkspaceExplorerTests
     }
 
     [Fact]
+    public async Task EachDocumentIsInOneEditorAndKnowledgeStartsAtTheWiki()
+    {
+        using var temp=TestDataRoot.Create();
+        var wikiRoot=Path.Combine(temp.Root,"kb");
+        var plainRoot=Path.Combine(temp.Root,"notes");
+        foreach (var file in new[]{"kb/wiki/guide.md","kb/.cyberdyne/PLAN.md","kb/.cyberdyne/skills/ship/SKILL.md","kb/ideas/one.md","notes/a.md","notes/.cyberdyne/index.md"})
+        {
+            var path=Path.Combine(temp.Root,file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path,"# "+file);
+        }
+        var workspace=await temp.CreateWorkspaceAsync(key:"example",knowledge:new WorkspaceKnowledgeConfig
+        {
+            Libraries=[new("kb",wikiRoot),new("notes",plainRoot,"/notes")]
+        });
+        var index=await temp.CreateKnowledgeIndex().RebuildWorkspaceAsync(workspace);
+        var knowledge=new ExplorerSession(workspace){Index=index};
+        var files=new ExplorerSession(workspace,files:true){Index=index};
+
+        Assert.Equal(["kb/wiki/guide.md","notes/a.md"],knowledge.Documents.Select(ExplorerSession.PathOf).Order());
+        Assert.Equal(["kb/.cyberdyne/PLAN.md","kb/.cyberdyne/skills/ship/SKILL.md","kb/ideas/one.md","notes/.cyberdyne/index.md"],
+            files.Documents.Select(ExplorerSession.PathOf).Order(StringComparer.Ordinal));
+        Assert.Equal(index.DocumentCount,knowledge.AllDocuments.Count);
+        Assert.Equal("wiki/",knowledge.RootFolder("kb"));
+        Assert.Equal("",knowledge.RootFolder("notes"));
+        Assert.Equal("",files.RootFolder("kb"));
+    }
+
+    [Fact]
     public async Task EditorDoesNotClobberExternalEditsOrExistingPaths()
     {
         using var temp=TestDataRoot.Create();

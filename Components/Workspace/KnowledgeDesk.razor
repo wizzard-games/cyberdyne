@@ -88,7 +88,7 @@
             var outgoing=d.OutgoingEdges.Select(e=>e.ToDocumentId);
             var incoming=d.IncomingEdges.Select(e=>e.FromDocumentId);
             var linked=outgoing.Concat(incoming).Distinct().Where(i=>i!=null && i!=active.Id)
-                .Select(i=>Session.Documents.FirstOrDefault(doc=>doc.Id==i)).OfType<KnowledgeDocumentSummary>().ToArray();
+                .Select(i=>Session.AllDocuments.FirstOrDefault(doc=>doc.Id==i)).OfType<KnowledgeDocumentSummary>().ToArray();
             <aside class="context @(ShowDetails?"shown":"")">
                 <div class="properties">
                     <div class="bar"><strong>File details</strong><button class="tool" aria-label="Hide details" @onclick="()=>Session.Details=false"><Glyph Name="close" /></button></div>
@@ -159,7 +159,7 @@
     <dialog class="modal" id="new-file">
         <h2>New Markdown file</h2>
         <label>Library<select @bind="Library">@foreach (var root in Writable){<option value="@root.Key">@root.Key</option>}</select></label>
-        <label>Relative path<input placeholder="wiki/my-note.md" @bind="NewPath" /></label>
+        <label>Path in @Library/@Session.RootFolder(Library)<input placeholder="@(Session.IsFiles ? "folder/my-file.md" : "my-note.md")" @bind="NewPath" /></label>
         <p>Creates a new file in @Session.Workspace.Name.</p>
         @if(CreateError is not null){<div role="alert" class="warning">@CreateError</div>}
         <div class="actions"><button data-dismiss>Cancel</button><button class="save" disabled="@Saving" @onclick="Create">Create file</button></div>
@@ -287,6 +287,8 @@
         if (string.IsNullOrWhiteSpace(NewPath)) {CreateError="Enter a file path."; return;}
         var path=NewPath.Trim();
         if(!path.EndsWith(".md",StringComparison.OrdinalIgnoreCase)) path+=".md";
+        var folder=Session.RootFolder(Library);
+        if(!path.StartsWith(folder,StringComparison.OrdinalIgnoreCase)) path=folder+path;
         var title=System.IO.Path.GetFileNameWithoutExtension(path).Replace('-',' ');
         await Write(Library,path,$"---\ntype: wiki\nstatus: draft\n---\n# {title}\n",null);
     }
@@ -302,7 +304,7 @@
             var result=await Mutations.WriteAsync(workspace,library,path,text,expectedHash:file?.View.Detail.ContentHash,createOnly:file is null);
             if(!result.Applied) throw new InvalidOperationException(result.Error);
             Session.Index=await Index.RebuildWorkspaceAsync(workspace);
-            var doc=Session.Documents.FirstOrDefault(d=>d.LibraryKey==library && d.RelativePath==result.RelativePath);
+            var doc=Session.AllDocuments.FirstOrDefault(d=>d.LibraryKey==library && d.RelativePath==result.RelativePath);
             if(doc is null)throw new InvalidOperationException("Saved, but the file is missing from the index.");
             var view=await Content.ReadAsync(workspace,doc.Id,t=>WorkspaceUiFormatting.DocumentUrlFor(workspace.Key,t));
             if(view is null) throw new InvalidOperationException("Unable to reload saved file.");
@@ -313,7 +315,7 @@
             }
             if(file is null)await JS.InvokeVoidAsync("workspaceUI.dismiss","new-file");
             if(file!=null && file.Id!=doc.Id)Session.Close(file.Id);
-            Session.Open(new EditorFile(view){Mode=file?.Mode??"Edit"});
+            if(Session.Owns(doc.RootKey,doc.RelativePath))Session.Open(new EditorFile(view){Mode=file?.Mode??"Edit"});
             await Changed.InvokeAsync();
             if(file is null || file.Id!=doc.Id) await Open.InvokeAsync(doc.Id);
         }

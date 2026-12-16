@@ -203,6 +203,28 @@ public sealed record DocumentTreeRow(
         new(depth, DocumentExplorerTree.DocumentTitle(document), $"{document.RootKey}/{document.RelativePath}", false, 1, document);
 }
 
+/// <summary>
+/// Splits the documents between the two editors. Knowledge shows the <c>wiki/</c> folder of each library, or
+/// everything outside <c>.cyberdyne/</c> in a library that has no <c>wiki/</c>. Files shows all the rest, so every
+/// document is in exactly one editor.
+/// </summary>
+public static class DocumentEditors
+{
+    public const string WikiFolder = "wiki/";
+    public const string WorkspaceFolder = ".cyberdyne/";
+
+    public static IReadOnlySet<string> WikiLibraries(IEnumerable<KnowledgeDocumentSummary> documents) =>
+        documents
+            .Where(document => document.RelativePath.StartsWith(WikiFolder, StringComparison.OrdinalIgnoreCase))
+            .Select(document => document.RootKey)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsKnowledge(string rootKey, string relativePath, IReadOnlySet<string> wikiLibraries) =>
+        wikiLibraries.Contains(rootKey)
+            ? relativePath.StartsWith(WikiFolder, StringComparison.OrdinalIgnoreCase)
+            : !relativePath.StartsWith(WorkspaceFolder, StringComparison.OrdinalIgnoreCase);
+}
+
 public static class DocumentExplorerTree
 {
     public static IReadOnlyList<KnowledgeDocumentSummary> FilterDocuments(

@@ -18,7 +18,7 @@ public partial class Home
     private sealed record Row(WorkspaceRecord Workspace, WorkspaceInboxItem Item);
     private WorkspacePortfolioRollup? PortfolioData;
     private WorkspaceRecord? Current;
-    private readonly Dictionary<string,ExplorerSession> Sessions = [];
+    private readonly Dictionary<(string Workspace,bool Files),ExplorerSession> Sessions = [];
     private ExplorerSession? Session;
     private KnowledgeDesk? Desk;
     private List<Row> All = [], Scoped = [];
@@ -32,6 +32,8 @@ public partial class Home
     private bool Diff => Tab == "diff";
     private bool Inbox => Tab == "inbox";
     private bool Knowledge => Tab is "documents" or "knowledge";
+    private bool Files => Tab == "files";
+    private bool Editor => Knowledge || Files;
     private bool Ideas => Tab == "ideas";
     private string IdeasLink => WorkspaceLink("ideas");
     private bool CreateIdea;
@@ -52,8 +54,8 @@ public partial class Home
         ? WorkspaceUiFormatting.TabUrl(key,tab) : "/workspaces";
     private string Search
     {
-        get => Knowledge ? Session?.Search ?? "" : MailSearch;
-        set { if (Knowledge && Session is not null) Session.Search=value; else MailSearch=value; }
+        get => Editor ? Session?.Search ?? "" : MailSearch;
+        set { if (Editor && Session is not null) Session.Search=value; else MailSearch=value; }
     }
     private IEnumerable<Row> Results => Scoped.Where(r =>
         $"{r.Workspace.Name} {r.Item.Task.Title} {r.Item.Headline} {r.Item.Task.TaskId}".Contains(MailSearch.Trim(),StringComparison.OrdinalIgnoreCase));
@@ -89,13 +91,13 @@ public partial class Home
     }
     private void AfterDelete(ExplorerSession session)
     {
-        if (!Knowledge || Session != session) return;
+        if (!Editor || Session != session) return;
         var url = session.Active is { } next
-            ? WorkspaceUiFormatting.DocumentUrlFor(session.Workspace.Key, next.Id)
-            : WorkspaceUiFormatting.TabUrl(session.Workspace.Key, "documents");
+            ? WorkspaceUiFormatting.DocumentUrlFor(session.Workspace.Key, next.Id, session.Tab)
+            : WorkspaceUiFormatting.TabUrl(session.Workspace.Key, session.Tab);
         Nav.NavigateTo(url, replace: true);
     }
-    private void GoFile(string id) => Nav.NavigateTo(WorkspaceUiFormatting.DocumentUrlFor(Current!.Key,id));
+    private void GoFile(string id) => Nav.NavigateTo(WorkspaceUiFormatting.DocumentUrlFor(Current!.Key,id,Session!.Tab));
     private Task ShowCreate() => Desk?.ShowCreate() ?? Task.CompletedTask;
 
     private int generation;
@@ -129,11 +131,12 @@ public partial class Home
             Selected=Scoped.FirstOrDefault(r=>r.Item.ItemId==ItemId && (key!=null || r.Workspace.Key==query["from"].ToString()));
             ReturnUrl=Selected is null?null:MailUrl(Filter,Selected);
         }
-        if (!Knowledge || Current is null) return;
+        if (!Editor || Current is null) return;
         if (Current.Key!=Selected?.Workspace.Key) ReturnUrl=null;
         var workspace=Current;
         Last=workspace.Key;
-        if (!Sessions.TryGetValue(Last,out var session)) Sessions[Last]=session=new(workspace);
+        var files=Files;
+        if (!Sessions.TryGetValue((Last,files),out var session)) Sessions[(Last,files)]=session=new(workspace,files);
         Session=session;
         try
         {
@@ -149,6 +152,13 @@ public partial class Home
                 var view=await Content.ReadAsync(workspace,id,target=>WorkspaceUiFormatting.DocumentUrlFor(workspace.Key,target));
                 if (request!=generation) return;
                 if (view is null) { Problem="Document not found. Select another file."; return; }
+                if (!session.Owns(view.Detail.RootKey,view.Detail.RelativePath))
+                {
+                    // Both editors must split the same index, or each can send the document to the other.
+                    if (Sessions.TryGetValue((workspace.Key,!files),out var other)) other.Index=session.Index;
+                    Nav.NavigateTo(WorkspaceUiFormatting.DocumentUrlFor(workspace.Key,id,files ? "documents" : "files"),replace:true);
+                    return;
+                }
                 file=new(view);
             }
             session.Open(file);

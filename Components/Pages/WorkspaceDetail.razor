@@ -34,7 +34,7 @@ else
             {
                 <div class="filter-pills" role="navigation" aria-label="Knowledge views" style="margin-bottom:16px;">
                     <a class="filter-pill @(ActiveTab is "documents" or "knowledge" ? "active" : "")" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "documents")">
-                        Documents <span class="pill-count">@(_knowledge?.DocumentCount ?? 0)</span>
+                        Documents <span class="pill-count">@(new ExplorerSession(_workspace) { Index = _knowledge }.Documents.Count)</span>
                     </a>
                     <a class="filter-pill @(ActiveTab == "suggestions" ? "active" : "")" href="@WorkspaceUiFormatting.SuggestionsFilterUrl(WorkspaceKey, KnowledgeSuggestionStatuses.Pending)">
                         Suggestions <span class="pill-count">@_pendingSuggestionCount</span>
