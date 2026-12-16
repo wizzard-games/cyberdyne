@@ -23,7 +23,9 @@ public sealed record WorkspaceSkillSummary(
 /// Serves workspace-indexed Agent Skills (<c>SKILL.md</c> directories) over the standard
 /// MCP Skills extension (<c>io.modelcontextprotocol/skills</c>, SEP-2640).
 /// </summary>
-public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
+public sealed class WorkspaceSkillsService(
+    KnowledgeIndexService knowledge,
+    KnowledgeTransclusionService? transclusion = null)
 {
     /// <summary>
     /// The built-in entry skill. It is served only when no kb skill is named <c>cyberdyne</c>, so a workspace or the
@@ -94,7 +96,7 @@ public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
 
             try
             {
-                var package = McpServerSkillPackage.CreateFromDirectory(skillDir);
+                var package = await BuildSkillPackageAsync(workspace, record, fullPath, skillDir, cancellationToken);
                 var uri = package.Skill.ProtocolSkill?.Uri;
                 if (!string.IsNullOrWhiteSpace(uri) && seenUris.Add(uri))
                 {
@@ -221,6 +223,55 @@ public sealed class WorkspaceSkillsService(KnowledgeIndexService knowledge)
 
             return await next(request, cancellationToken);
         };
+
+    private async Task<McpServerSkillPackage> BuildSkillPackageAsync(
+        WorkspaceRecord workspace,
+        KnowledgeSkillRecord record,
+        string skillFilePath,
+        string skillDir,
+        CancellationToken cancellationToken)
+    {
+        if (transclusion is null)
+        {
+            return McpServerSkillPackage.CreateFromDirectory(skillDir);
+        }
+
+        var rawSkill = await File.ReadAllTextAsync(skillFilePath, cancellationToken);
+        if (!KnowledgeTransclusionService.ContainsEmbedSyntax(rawSkill))
+        {
+            return McpServerSkillPackage.CreateFromDirectory(skillDir);
+        }
+
+        var expandedSkill = await transclusion.ExpandAsync(
+            workspace,
+            rawSkill,
+            record.Path,
+            preserveFrontMatter: true,
+            cancellationToken);
+
+        var files = new List<McpServerSkillFile>
+        {
+            McpServerSkillFile.FromText(SkillsProtocol.SkillFileName, expandedSkill, mimeType: null)
+        };
+
+        foreach (var file in Directory.EnumerateFiles(skillDir, "*", SearchOption.AllDirectories))
+        {
+            if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(skillFilePath), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var relPath = Path.GetRelativePath(skillDir, file).Replace('\\', '/');
+            var bytes = await File.ReadAllBytesAsync(file, cancellationToken);
+            files.Add(new McpServerSkillFile
+            {
+                Path = relPath,
+                Content = bytes
+            });
+        }
+
+        return McpServerSkillPackage.Create(files, options: null);
+    }
 
     private static async Task<WorkspaceRecord?> ResolveWorkspaceAsync(
         IServiceProvider? services,

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Cyberdyne.Markdown;
 using Cyberdyne.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -124,6 +125,27 @@ public sealed partial class KnowledgeQueryViewRenderer(KnowledgeIndexService kno
         if (string.Equals(selector, "preview", StringComparison.OrdinalIgnoreCase))
         {
             return detail.Preview;
+        }
+
+        if (string.Equals(selector, "section", StringComparison.OrdinalIgnoreCase))
+        {
+            var sectionName = Value(row, "heading");
+            if (string.IsNullOrWhiteSpace(sectionName))
+            {
+                sectionName = Value(row, "block_id");
+            }
+
+            return string.IsNullOrWhiteSpace(sectionName)
+                ? ""
+                : MarkdownSectionExtractor.ExtractSection(detail.Content, sectionName) ?? "";
+        }
+
+        if (selector.StartsWith("section:", StringComparison.OrdinalIgnoreCase))
+        {
+            var sectionName = selector["section:".Length..].Trim();
+            return string.IsNullOrWhiteSpace(sectionName)
+                ? ""
+                : MarkdownSectionExtractor.ExtractSection(detail.Content, sectionName) ?? "";
         }
 
         return string.Equals(selector, "document", StringComparison.OrdinalIgnoreCase)

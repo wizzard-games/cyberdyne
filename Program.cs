@@ -108,8 +108,9 @@ static async Task RunWebAsync(
     builder.Services.AddSingleton<KnowledgeMutationService>();
     builder.Services.AddSingleton<IdeaService>();
     builder.Services.AddSingleton<KnowledgeSuggestionStore>();
-    builder.Services.AddSingleton<KnowledgeDocumentContentService>();
     builder.Services.AddSingleton<KnowledgeQueryViewRenderer>();
+    builder.Services.AddSingleton<KnowledgeTransclusionService>();
+    builder.Services.AddSingleton<KnowledgeDocumentContentService>();
     builder.Services.AddSingleton<WorkspaceSkillsService>();
     builder.Services.AddSingleton<ResourceChangeNotifier>();
     builder.Services.AddSingleton<TaskLeaseStore>();

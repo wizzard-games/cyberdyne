@@ -26,11 +26,15 @@ public sealed partial class KnowledgeDocumentContentService
     }
 
     private readonly KnowledgeIndexService _knowledgeIndex;
+    private readonly KnowledgeTransclusionService? _transclusion;
 
-    public KnowledgeDocumentContentService(KnowledgeIndexService knowledgeIndex)
+    public KnowledgeDocumentContentService(
+        KnowledgeIndexService knowledgeIndex,
+        KnowledgeTransclusionService? transclusion = null)
     {
         ArgumentNullException.ThrowIfNull(knowledgeIndex);
         _knowledgeIndex = knowledgeIndex;
+        _transclusion = transclusion;
     }
 
     public Task<KnowledgeDocumentContentView?> ReadAsync(
@@ -63,7 +67,15 @@ public sealed partial class KnowledgeDocumentContentService
         }
 
         var linkPreviews = await BuildLinkPreviewsAsync(workspace, detail, cancellationToken);
-        var rendered = RenderMarkdown(detail.Content, linkPreviews, resolveDocumentUrl);
+        var markdownForRender = _transclusion is null
+            ? detail.Content
+            : await _transclusion.ExpandAsync(
+                workspace,
+                detail.Content,
+                detail.VirtualPath,
+                preserveFrontMatter: true,
+                cancellationToken);
+        var rendered = RenderMarkdown(markdownForRender, linkPreviews, resolveDocumentUrl);
 
         return new KnowledgeDocumentContentView(
             detail,
