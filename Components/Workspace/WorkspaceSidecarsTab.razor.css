@@ -1,0 +1,69 @@
+.sidecars {
+    min-height: 100%;
+    padding: 0 clamp(12px, 2vw, 32px) 32px;
+    background: var(--bg-canvas);
+    color: var(--ink-secondary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+header, .guide, .summary, .actions, .metrics { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+header { min-height: 64px; padding-block: 10px; border-bottom: 1px solid var(--border); }
+header small { margin-left: auto; }
+h1 { font-size: 19px; margin: 0; }
+strong, b, h1, td a { color: var(--ink); }
+strong { font-size: 15px; }
+small, .uuid, th, .metrics { font: 11px/1.6 var(--font-mono); }
+small { display: block; color: var(--muted); margin-top: 4px; }
+.uuid, a { color: var(--cyan); }
+a:hover { color: var(--ink); background: var(--bg-hover); }
+.guide, article, .scroll, .review, .metrics > div, .failure {
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-surface);
+    margin-top: 16px;
+    padding: 16px;
+}
+.guide { justify-content: space-between; font-size: 12px; }
+.guide span::before { content: "●"; color: var(--state-approved-text); padding-right: 7px; }
+.guide span + span::before { color: var(--cyan); }
+.summary { justify-content: space-between; gap: 18px; }
+button.expand, button[role=switch] {
+    display: block;
+    color: var(--ink-secondary);
+    background: transparent;
+    border: 1px solid transparent;
+    text-align: left;
+    padding: 6px;
+}
+button, a { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+button.expand:hover, button[role=switch]:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.expand small { display: inline-block; margin: 0 6px; border: 1px solid var(--border); padding: 2px 6px; }
+.expand span { display: block; margin: 6px 0 0 15px; font-size: 12px; font-weight: normal; }
+button[role=switch] i { display: inline-flex; width: 36px; border-radius: 20px; padding: 3px; background: var(--border); vertical-align: middle; }
+i::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+[aria-checked=true] i::after { margin-left: auto; background: var(--accent); }
+.metrics { align-items: stretch; }
+.metrics > div { background: var(--bg-subtle); flex: 1 1 180px; }
+.metrics b { display: block; margin-top: 7px; font-size: 13px; }
+.scroll { overflow-x: auto; padding: 0; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 860px; }
+th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+th { background: var(--bg-elevated); text-transform: uppercase; letter-spacing: .06em; }
+th:first-child { width: 27%; }
+th:last-child { width: 190px; text-align: right; }
+td a { display: block; margin-top: 4px; font-weight: 600; }
+.actions { justify-content: flex-end; gap: 6px; }
+.pending { background: var(--state-review-bg); }
+.review { margin: 0; border-color: var(--state-review-border); }
+.review p { padding: 10px; }
+.actions button, .actions ::deep .btn-sm { padding: 5px 9px; font-size: 12px; }
+.retry { color: var(--state-review-text); border-color: var(--state-review-border); }
+.failure { margin: 12px 0; background: var(--state-changes-bg); color: var(--state-changes-text); }
+.actions button.queue { background: var(--accent); color: var(--ink-inverse); border-color: var(--accent); }
+.actions button.queue:enabled:hover { background: var(--accent-hover); }
+button:disabled { cursor: not-allowed; opacity: .5; }
+@media (max-width: 760px) {
+    header small { margin-left: 0; }
+    .summary { gap: 10px; }
+    article { padding: 10px; }
+}

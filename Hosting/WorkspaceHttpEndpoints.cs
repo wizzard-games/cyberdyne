@@ -29,6 +29,17 @@ public static class WorkspaceHttpEndpoints
             .AddEndpointFilter(TranslateDomainExceptionsFilterAsync)
             .WithMetadata(RequireAntiforgeryMetadata.Instance);
 
+        workspacePostGroup.MapPost("/sidecars/codex/enabled", (string workspaceKey, bool enabled, CodexSidecar sidecar) =>
+        {
+            sidecar.SetEnabled(workspaceKey, enabled);
+            return TypedResults.Redirect($"/workspaces/{workspaceKey}?tab=sidecars");
+        });
+        workspacePostGroup.MapPost("/sidecars/codex/{taskId}/{action}", async (string workspaceKey, string taskId,
+            string action, Guid thread, long created, long? pending, CodexSidecar sidecar, CancellationToken ct) =>
+        {
+            await sidecar.ChangeAsync(workspaceKey, taskId, action, thread, created, pending, ct);
+            return TypedResults.Redirect($"/workspaces/{workspaceKey}?tab=sidecars");
+        });
         workspacePostGroup.MapPost("/tasks/create", CreateTaskAsync);
         workspacePostGroup.MapPost("/tasks/{taskId}/review", ReviewTaskAsync);
         workspacePostGroup.MapPost("/tasks/{taskId}/complete", CompleteTaskAsync);

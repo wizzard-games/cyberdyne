@@ -1,0 +1,210 @@
+@using Cyberdyne.Hosting
+@using Cyberdyne.Workflows
+@using Cyberdyne.Workspaces
+@inject CodexSidecar Sidecar
+@inject TaskLeaseStore Store
+
+@if (snapshot is { } data)
+{
+    var pending = data.Bindings.Values.Count(b => b.Pending != null);
+    var failed = data.Bindings.Values.Count(b => b.Pending != null && b.LastOutcome == "failed");
+    var last = data.Bindings.OrderByDescending(p => p.Value.LastDispatchedAt).FirstOrDefault();
+    var queued = data.Bindings.Values.Sum(b => b.DispatchedCount);
+    var state = data.Watcher.State;
+    <section class="sidecars">
+        <header><h1>Sidecars</h1><code>@WorkspaceKey</code> Wake routing &amp; delivery diagnostics
+            <small>Checked @checkedAt.ToString("HH:mm:ss") UTC</small>
+            <button class="secondary-button btn-sm" disabled="@busy" @onclick="Refresh">Refresh</button>
+        </header>
+        @if (error != null) { <div role="alert" class="failure">@error</div> }
+        <div class="guide">
+            <span><b>Saved binding ≠ Running watcher</b> · Bindings survive a pause.</span>
+            <span><b>Queue accepted ≠ Confirmed wake</b> · The CLI only confirms enqueue.</span>
+        </div>
+        <article>
+            <div class="summary">
+                <button class="expand" aria-expanded="@(expanded ? "true" : "false")" @onclick="() => expanded = !expanded">
+                    @(expanded ? "▾" : "▸") <strong>Codex Desktop</strong> <small>Host-managed</small>
+                    <span>In-process watcher · <code>codex queue</code></span>
+                </button>
+                <span class="state-pill state-@(state == "Watching" ? "approved" : state == "Error" ? "changes_requested" : "open")">@state</span>
+                <div><b>@data.Bindings.Count saved</b><small>@pending pending · @failed failed</small></div>
+                <div><b>@Age(last.Value?.LastDispatchedAt)</b><small>@queued queued</small></div>
+                <button role="switch" aria-label="Enable Codex watcher" aria-checked="@(data.Enabled ? "true" : "false")" disabled="@busy"
+                        @onclick="() => Toggle(data.Enabled)">@(data.Enabled ? "Enabled" : "Disabled") <i></i></button>
+            </div>
+            @if (data.Watcher.Error != null) { <div class="failure">@data.Watcher.Error</div> }
+            @if (expanded)
+            {
+                @if (!data.Enabled)
+                {
+                    <p>Saved bindings are preserved. Turn watching back on to resume from cursor #@(data.Cursor ?? 0).</p>
+                }
+                @if (data.Bindings.Count == 0 && data.Watcher.Error == null)
+                {
+                    @Install("No Tasks bound. Run inside a Codex thread", $"cyberdyne codex bind <taskId> --workspace {WorkspaceKey}")
+                }
+                else
+                {
+                    <div class="metrics">
+                        <div>Watcher cursor<b>#@(data.Cursor ?? 0)</b><small>@state</small></div>
+                        <div>Last wake event<b>@(last.Value?.LastEventType ?? "—")</b><small>@(last.Value?.LastDispatchedAt != null ? last.Key : "")</small></div>
+                        <div>Messages dispatched<b>@queued queue-accepted</b><small>Wake unconfirmed</small></div>
+                        <div>Pending / failed<b>@(pending - failed) uncertain · @failed failed</b><small>Check thread before retrying</small></div>
+                    </div>
+                    <div class="scroll"><table>
+                        <thead><tr><th>Task</th><th>Target conversation</th><th>Last event</th><th>Delivery status</th><th>Actions</th></tr></thead>
+                        <tbody>
+                        @foreach (var (id, b) in data.Bindings)
+                        {
+                            var task = tasks.GetValueOrDefault(id);
+                            var current = task?.Events.FirstOrDefault()?.EventId == b.Created;
+                            var thread = b.Thread.ToString();
+                            <tr class="@(b.Pending != null ? "pending" : "")">
+                                <td>@TaskLabel(id, current ? task : null)<small>Cursor after #@b.After</small></td>
+                                <td><span class="uuid">@thread</span><small>Saved binding · created #@b.Created</small></td>
+                                <td>@(b.LastEventType ?? "No wake event yet")<small>@Age(b.LastDispatchedAt)</small></td>
+                                <td><span class="state-pill state-@(b.Pending != null ? b.LastOutcome == "failed" ? "changes_requested" : "awaiting_review" : b.LastOutcome == "queue_accepted" ? "approved" : "open")">@b.Delivery</span>
+                                    <small>@(b.LastError ?? (b.Pending != null ? $"Pending #{b.Pending}" : $"{b.DispatchedCount} queued"))</small>
+                                </td>
+                                <td><div class="actions">
+                                    @if (b.Pending != null)
+                                    {
+                                        <button class="ghost-button btn-sm retry" @onclick="() => Review(id)">Retry…</button>
+                                    }
+                                    else { <CopyValue Value="@thread" /> }
+                                    <button class="ghost-button btn-sm" disabled="@busy" @onclick='() => Change(id, b, "unbind")'>Unbind</button>
+                                </div></td>
+                            </tr>
+                            @if (review == id && b.Pending is long cursor)
+                            {
+                                var eligible = task != null && CodexSidecar.IsCurrent(task, b, cursor);
+                                <tr><td colspan="5"><section class="review">
+                                    <strong>Retry uncertain Codex delivery · Pending event #@cursor</strong>
+                                    <p class="pending"><b>Check the Codex Desktop thread first.</b> A timeout or error can occur after acceptance. Retrying may send a duplicate message.</p>
+                                    <div>@id · <code>@thread</code> <CopyValue Value="@thread" /></div>
+                                    <p>@b.LastEventType · @Age(b.LastDispatchedAt) · <b>@(!eligible ? "Stale or still gated" : !data.Enabled ? "Watcher disabled" : "Current & ungated")</b></p>
+                                    @if (!eligible) { <p>A newer change, completed Task or open request prevents retry.</p> }
+                                    @if (b.LastError != null) { <div class="failure">@b.LastError</div> }
+                                    <div class="actions">
+                                        <button class="ghost-button" @onclick="() => review = null">Cancel</button>
+                                        <button class="ghost-button" disabled="@busy" @onclick='() => Change(id, b, "clear-pending")'>Clear pending</button>
+                                        <button class="queue" disabled="@(!eligible || !data.Enabled || busy)" @onclick='() => Change(id, b, "retry")'>Queue retry</button>
+                                    </div>
+                                </section></td></tr>
+                            }
+                        }
+                        </tbody>
+                    </table></div>
+                }
+            }
+        </article>
+        <article>
+            <div class="summary">
+                <button class="expand" aria-expanded="@(external ? "true" : "false")" @onclick="() => external = !external">
+                    @(external ? "▾" : "▸") <strong>Antigravity</strong> <small>Externally managed</small>
+                    <span>Managed by Antigravity Automations</span>
+                </button>
+                <span class="state-pill state-open">@(data.External.Count == 0 && data.DiscoveryError == null ? "Not installed" : "Status unavailable")</span>
+                <div><b>@data.External.Sum(w => w.Bindings.Count) saved</b><small>@data.External.Sum(w => w.Rules) watcher rules</small></div>
+                @if (data.External is [var watcher])
+                {
+                    <div>Cursor @(watcher.Cursor is long c ? $"#{c}" : "—")<small>File @Age(watcher.Modified)</small></div>
+                }
+                <a href="sidecar://dashboard">sidecar://dashboard ↗</a>
+            </div>
+            @if (data.DiscoveryError != null) { <div class="failure">@data.DiscoveryError</div> }
+            @if (data.External.Count == 0 && data.DiscoveryError == null)
+            {
+                @Install("No watcher config found. Install via CLI", $"cyberdyne antigravity install-sidecar --workspace {WorkspaceKey}")
+            }
+            @if (external)
+            {
+                @foreach (var w in data.External)
+                {
+                    <p>Live process status and delivery history are unavailable. Manage this watcher in Antigravity.</p>
+                    <code>~/.gemini/config/sidecars/@w.Name/watcher-config.json</code>
+                    <p>@w.Rules rules · Cursor @(w.Cursor?.ToString() ?? "—") · File modified @Age(w.Modified)</p>
+                    <div class="scroll"><table><thead><tr><th>Task</th><th>Saved conversation ID</th><th>Delivery telemetry</th><th>Actions</th></tr></thead>
+                    <tbody>
+                        @foreach (var (id, conversation) in w.Bindings)
+                        {
+                            <tr><td>@TaskLabel(id, tasks.GetValueOrDefault(id))</td><td class="uuid">@conversation</td>
+                            <td>Unavailable · No per-task log</td><td><CopyValue Value="@conversation" /></td></tr>
+                        }
+                    </tbody></table></div>
+                }
+            }
+        </article>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string WorkspaceKey { get; set; } = "";
+    private SidecarStatus? snapshot;
+    private Dictionary<string, AgentTask> tasks = [];
+    private DateTime checkedAt;
+    private bool expanded = true, external, busy;
+    private string? review, error;
+
+    protected override Task OnInitializedAsync() => Refresh();
+
+    private async Task Refresh()
+    {
+        var next = Sidecar.Inspect(WorkspaceKey);
+        var ids = next.Bindings.Keys.Concat(next.External.SelectMany(w => w.Bindings.Keys)).Distinct();
+        Dictionary<string, AgentTask> loaded = [];
+        foreach (var id in ids)
+            if (await Store.GetTaskAsync(WorkspaceKey, id) is { } task) loaded[id] = task;
+        tasks = loaded;
+        snapshot = next;
+        checkedAt = DateTime.UtcNow;
+    }
+
+    private async Task Review(string id)
+    {
+        await Refresh();
+        review = id;
+    }
+
+    private Task Toggle(bool enabled) => Run(() =>
+    {
+        Sidecar.SetEnabled(WorkspaceKey, !enabled);
+        return Task.CompletedTask;
+    });
+
+    private Task Change(string id, CodexBinding b, string action) =>
+        Run(() => Sidecar.ChangeAsync(WorkspaceKey, id, action, b.Thread, b.Created, b.Pending));
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await action(); review = null; }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        { error = ex.Message; }
+        finally { busy = false; }
+        await Refresh();
+    }
+
+    private static string Age(DateTimeOffset? when)
+    {
+        if (when == null) return "—";
+        var elapsed = DateTimeOffset.UtcNow - when.Value;
+        return elapsed.TotalMinutes < 1 ? "Just now" : elapsed.TotalHours < 1 ? $"{elapsed.Minutes}m ago"
+            : elapsed.TotalDays < 1 ? $"{elapsed.Hours}h ago" : $"{elapsed.Days}d ago";
+    }
+
+    private RenderFragment Install(string message, string command) => @<p>@message <code>@command</code> <CopyValue Value="@command" Label="Copy" /></p>;
+
+    private RenderFragment TaskLabel(string id, AgentTask? task) => @<div>
+        @if (task != null)
+        {
+            <span class="state-pill state-@task.State">@TaskSignOffRules.FormatState(task.State)</span>
+            <a href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, id, "")">@task.Title</a>
+        }
+        else { <b>Task unavailable</b> }
+        <small>@id</small>
+    </div>;
+}

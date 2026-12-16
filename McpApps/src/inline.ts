@@ -3,7 +3,7 @@ import mark from './status.svg';
 import antigravity from '../../wwwroot/agents/antigravity.svg';
 import claude from '../../wwwroot/agents/claude.svg';
 import codex from '../../wwwroot/agents/codex.svg';
-import type { AgentTask, AgentTaskSummary, TaskAgent } from './types';
+import type { AgentTask, AgentTaskSummary, TaskAgent, WakeTarget } from './types';
 
 type Open = (taskId?: string) => void;
 
@@ -69,7 +69,13 @@ function card(title: string, state: string, caption: string, meta: Array<string 
   return root;
 }
 
-export function taskCard(task: AgentTask, open: Open | null) {
+function indicators(id: string, targets: WakeTarget[]) {
+  return targets.filter(t => t.taskId === id).map(t =>
+    el('code', { class: 'wake ' + t.tone, title: t.conversation },
+      [t.harness, t.conversation.slice(0, 8), t.status, t.delivery].join(' · ')));
+}
+
+export function taskCard(task: AgentTask, open: Open | null, targets: WakeTarget[] = []) {
   const state = status(task);
   const agent = task.lease && !task.lease.isExpired ? task.claimedBy : null;
   const previews = task.attachments?.filter(a => a.isImage).length ?? 0;
@@ -77,11 +83,11 @@ export function taskCard(task: AgentTask, open: Open | null) {
     : state === 'awaiting_review' && previews ? [count(previews, 'preview')]
     : [agent ? agentName(agent) : '', age(task.updatedAt)].filter(part => part !== '');
   const summary = (state === 'changes_requested' && task.review?.feedback) || task.review?.summary || task.description;
-  return card(task.title, state, label(state), meta,
+  return card(task.title, state, label(state), [...indicators(task.taskId, targets), ...meta],
     summary ? el('p', { class: 'inline-description' }, summary) : null, open, task.taskId);
 }
 
-export function taskList(tasks: AgentTaskSummary[], open: Open | null) {
+export function taskList(tasks: AgentTaskSummary[], open: Open | null, targets: WakeTarget[] = []) {
   const counts = new Map<string, number>();
   for (const task of tasks) {
     const key = status(task);
@@ -96,7 +102,7 @@ export function taskList(tasks: AgentTaskSummary[], open: Open | null) {
   const rows = el('div', { class: 'inline-rows' });
   for (const task of tasks) {
     const row = el(open ? 'button' : 'div', { 'data-state': status(task) },
-      task.title, el('span', null, label(status(task))));
+      task.title, ...indicators(task.taskId, targets), el('span', null, label(status(task))));
     if (open) row.onclick = () => open(task.taskId);
     rows.append(row);
   }

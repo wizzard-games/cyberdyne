@@ -41,6 +41,85 @@ public sealed class CodexSidecarTests : IDisposable
         return task.TaskId;
     }
 
+    [Fact]
+    public async Task DisabledWorkspaceRetainsBindingAndResumesFromCursor()
+    {
+        var id = await SubmittedAsync();
+        Assert.Equal(0, await Cli("bind", id, "--thread", _thread));
+        var sidecar = Sidecar();
+        var cursor = sidecar.Inspect(Workspace).Cursor;
+        sidecar.SetEnabled(Workspace, false);
+        await _tasks.ReviewTaskAsync(Workspace, id, "user", true, "Done");
+        var events = await _tasks.ListEventsAfterAsync(Workspace, 0);
+        await Sidecar().DeliverAsync(Workspace, events, default);
+        Assert.Empty(_sent);
+        Assert.Empty(Sidecar().Workspaces());
+        var paused = Sidecar().Inspect(Workspace);
+        Assert.Equal("Disabled", paused.Watcher.State);
+        Assert.Equal(cursor, paused.Cursor);
+        Assert.Single(paused.Bindings);
+        sidecar.SetEnabled(Workspace, true);
+        await sidecar.DeliverAsync(Workspace, events, default);
+        var binding = Sidecar().Inspect(Workspace).Bindings[id];
+        Assert.Equal("queue_accepted", binding.LastOutcome);
+        Assert.Equal("task.review.accepted", binding.LastEventType);
+        Assert.NotNull(binding.LastDispatchedAt);
+        Assert.Equal(1, binding.DispatchedCount);
+        Assert.Null(binding.Pending);
+        Assert.Single(_sent);
+    }
+
+    [Fact]
+    public async Task TimeoutCannotRetryAfterReclaimAndCanBeCleared()
+    {
+        var id = await SubmittedAsync();
+        Assert.Equal(0, await Cli("bind", id, "--thread", _thread));
+        await _tasks.ReviewTaskAsync(Workspace, id, "user", false, "Fix");
+        var timed = new CodexSidecar(new(_temp.Root), _tasks, NullLogger<CodexSidecar>.Instance)
+        {
+            Queue = (_, _) => throw new OperationCanceledException()
+        };
+        var events = await _tasks.ListEventsAfterAsync(Workspace, 0);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => timed.DeliverAsync(Workspace, events, default));
+        var b = Sidecar().Inspect(Workspace).Bindings[id];
+        Assert.Equal("timed_out", b.LastOutcome);
+        Assert.Contains("Timed out", b.LastError);
+        await _tasks.ClaimTaskAsync(Workspace, id, "someone");
+        Task Change(string action) => Sidecar().ChangeAsync(Workspace, id, action, b.Thread, b.Created, b.Pending);
+        await Assert.ThrowsAsync<ArgumentException>(() => Change("retry"));
+        await Change("clear-pending");
+        await Assert.ThrowsAsync<ArgumentException>(() => Change("retry"));
+        await Sidecar().DeliverAsync(Workspace, events, default);
+        Assert.Null(Sidecar().Inspect(Workspace).Bindings[id].Pending);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public void DiscoveryFiltersByWorkspaceAndNeverCreatesWatcherFiles()
+    {
+        var sidecar = new CodexSidecar(new(_temp.Root), _tasks, NullLogger<CodexSidecar>.Instance)
+        {
+            ExternalRoot = Path.Combine(_temp.Root, "external")
+        };
+        foreach (var key in new[] { Workspace, "other" })
+        {
+            var dir = Path.Combine(sidecar.ExternalRoot, key);
+            var state = Directory.CreateDirectory(Path.Combine(dir, "state")).FullName;
+            File.WriteAllText(Path.Combine(dir, "watcher-config.json"), System.Text.Json.JsonSerializer.Serialize(
+                AntigravitySidecarCommand.CreateDefaultWatcherConfig(key, "http://localhost"), CyberdyneJson.Compact));
+            File.WriteAllText(Path.Combine(state, "task-conversations.json"), """{"example":"conv_123"}""");
+            File.WriteAllText(Path.Combine(state, "cursor.txt"), "42");
+        }
+        var watcher = Assert.Single(sidecar.Inspect(Workspace).External);
+        Assert.Equal(Workspace, watcher.Name);
+        Assert.Equal(42, watcher.Cursor);
+        Assert.NotNull(watcher.Modified);
+        Assert.Equal(2, watcher.Rules);
+        Assert.Equal("conv_123", watcher.Bindings["example"]);
+        Assert.False(Directory.Exists(sidecar.Root));
+        Assert.Empty(Directory.GetFiles(sidecar.ExternalRoot, "*.lock", SearchOption.AllDirectories));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -137,7 +216,12 @@ public sealed class CodexSidecarTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => Sidecar(1).DeliverAsync(Workspace, events, default));
         await Sidecar().DeliverAsync(Workspace, events, default);
         Assert.Single(_sent);
+        var failed = Sidecar().Inspect(Workspace).Bindings[task];
+        Assert.Equal("failed", failed.LastOutcome);
+        Assert.NotNull(failed.LastError);
+        Assert.Equal(0, failed.DispatchedCount);
         Assert.Equal(0, await Cli("retry", task));
+        Assert.Null(Sidecar().Inspect(Workspace).Bindings[task].LastError);
         Assert.Equal(1, await Cli("retry", task));
         Assert.Equal(2, _sent.Count);
     }
@@ -177,7 +261,11 @@ public sealed class CodexSidecarTests : IDisposable
         };
         using var host = new CodexSidecarHost(sidecar, NullLogger<CodexSidecarHost>.Instance);
         await host.StartAsync(default);
-        try { await sent.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+        try
+        {
+            await sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("Watching", sidecar.Inspect(Workspace).Watcher.State);
+        }
         finally { await host.StopAsync(default); }
         await Sidecar().DeliverAsync(Workspace, await _tasks.ListEventsAfterAsync(Workspace, 0), default);
         Assert.Single(_sent);

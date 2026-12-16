@@ -27,6 +27,7 @@ public partial class Home
     private string? Last, Problem, ReturnUrl;
     private bool Compact, DirectoryPage;
     private bool Overview => Tab == "overview";
+    private bool Sidecars => Tab == "sidecars";
     private bool Worktrees => Tab == "worktrees";
     private bool Diff => Tab == "diff";
     private bool Inbox => Tab == "inbox";

@@ -5,9 +5,25 @@ using Cyberdyne.Workflows;
 namespace Cyberdyne.Hosting;
 
 /// <summary>One binding per Task. Creation cursor distinguishes deleted and re-created Task IDs.</summary>
-public sealed record CodexBinding(Guid Thread, long Created, long After, long? Pending = null);
+public sealed record CodexBinding(Guid Thread, long Created, long After, long? Pending = null,
+    string? LastEventType = null, DateTimeOffset? LastDispatchedAt = null, string? LastOutcome = null,
+    string? LastError = null, int DispatchedCount = 0)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Delivery => Pending.HasValue ? LastOutcome switch
+    {
+        "failed" => "Failed",
+        "timed_out" => "Uncertain · Timed out",
+        _ => "Uncertain"
+    } : LastOutcome switch
+    {
+        "queue_accepted" => "Queue accepted",
+        "cleared" => "Pending cleared",
+        _ => "Bound · Idle"
+    };
+}
 
-public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore tasks, ILogger<CodexSidecar> log)
+public sealed partial class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore tasks, ILogger<CodexSidecar> log)
 {
     public string Root => Path.Combine(storage.DataRoot, "sidecars", "codex");
 
@@ -65,14 +81,14 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
         SidecarWatcher.Save(MapPath(directory), JsonSerializer.Serialize(map, CyberdyneJson.Indented));
 
     public IEnumerable<string> Workspaces() => Directory.Exists(Root)
-        ? Directory.EnumerateDirectories(Root).Where(d => File.Exists(MapPath(d)))
+        ? Directory.EnumerateDirectories(Root).Where(d => File.Exists(MapPath(d)) && Enabled(d))
             .Select(d => Path.GetFileName(d)).Where(WorkspaceKeys.IsValid)
         : [];
 
     public async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error,
         string currentDirectory, CancellationToken ct = default)
     {
-        const string usage = "Usage: cyberdyne codex (bind TASK [--thread UUID] | unbind TASK | retry TASK | status | watch) [--workspace KEY]";
+        const string usage = "Usage: cyberdyne codex (bind TASK [--thread UUID] | unbind TASK | clear-pending TASK | retry TASK | status | watch) [--workspace KEY]";
         try
         {
             if (args.Length < 2) throw new ArgumentException(usage);
@@ -95,6 +111,7 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
             if (action == "watch" && taskId is null)
             {
                 if (!File.Exists(MapPath(directory))) throw new ArgumentException("Bind a Task before watching.");
+                if (!Enabled(directory)) throw new ArgumentException("Watcher disabled.");
                 await output.WriteLineAsync($"Watching bound Codex Tasks in {workspace}.");
                 await WatchAsync(workspace, ct);
                 return 0;
@@ -103,7 +120,7 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
             var map = Read(directory);
             if (action == "status" && taskId is null)
             {
-                await output.WriteLineAsync($"Workspace {workspace}, cursor {watcher.Cursor ?? 0}");
+                await output.WriteLineAsync($"Workspace {workspace}, cursor {watcher.Cursor ?? 0}, watching {(Enabled(directory) ? "enabled" : "disabled")}");
                 await output.WriteLineAsync(JsonSerializer.Serialize(map, CyberdyneJson.Indented));
                 return 0;
             }
@@ -127,22 +144,13 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
                         map[taskId] = new(id, created, after);
                         Save(directory, map);
                     }
-                    await output.WriteLineAsync($"Bound {workspace}/{taskId} to {id}. Cyberdyne watches automatically.");
+                    await output.WriteLineAsync($"Bound {workspace}/{taskId} to {id}. {(Enabled(directory) ? "Cyberdyne watches automatically." : "Watcher disabled.")}");
                     break;
-                case "unbind":
-                    map.Remove(taskId);
-                    if (map.Count == 0) File.Delete(MapPath(directory));
-                    else Save(directory, map);
-                    await output.WriteLineAsync($"Unbound {workspace}/{taskId}.");
+                case "unbind" when prior is null:
                     break;
-                case "retry":
-                    if (prior?.Pending is not long pending) throw new ArgumentException("No uncertain delivery to retry.");
-                    var current = await tasks.GetTaskAsync(workspace, taskId, ct);
-                    var ev = current?.Events.FirstOrDefault(e => e.EventId == pending);
-                    if (current == null || ev == null || !IsCurrent(current, prior, pending))
-                        throw new ArgumentException("The event is stale or still gated.");
-                    await SendAsync(directory, map, taskId, prior, pending, WorkspaceEventTypes.FromTaskAction(ev.Action), ct);
-                    await output.WriteLineAsync($"Queued event {pending} for {prior.Thread}.");
+                case "unbind" or "retry" or "clear-pending":
+                    await ApplyAsync(directory, map, taskId, action, ct);
+                    await output.WriteLineAsync($"Completed {action} for {workspace}/{taskId}.");
                     break;
                 default: throw new ArgumentException(usage);
             }
@@ -160,7 +168,7 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
     private static bool IsWake(string type) => type is WorkspaceEventTypes.TaskReviewAccepted
         or WorkspaceEventTypes.TaskReviewRejected or WorkspaceEventTypes.TaskAskAnswered or WorkspaceEventTypes.TaskAskWithdrawn;
 
-    private static bool IsCurrent(AgentTask task, CodexBinding binding, long cursor) =>
+    public static bool IsCurrent(AgentTask task, CodexBinding binding, long cursor) =>
         task.Events.FirstOrDefault()?.EventId == binding.Created &&
         task.State is not (TaskLeaseStates.Completed or TaskLeaseStates.Cancelled) &&
         TaskWaitResult.GateOf(task) is null &&
@@ -176,7 +184,8 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
             long? cursor;
             using (var watcher = new SidecarWatcher(directory))
             {
-                if (Read(directory).Count == 0) return;
+                if (!Enabled(directory) || Read(directory).Count == 0) return;
+                Workers[workspace] = new("Watching");
                 cursor = watcher.Cursor ?? 0;
             }
             var batch = await tasks.WaitForEventsAsync(workspace, null, cursor, TimeSpan.FromSeconds(30), cancellationToken: ct);
@@ -189,6 +198,7 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
         var directory = DirectoryFor(workspace);
         using var watcher = new SidecarWatcher(directory);
         var map = Read(directory);
+        if (!Enabled(directory)) return;
         foreach (var item in events)
         {
             if (item.WorkspaceKey != workspace) throw new InvalidDataException("Wrong workspace event.");
@@ -208,7 +218,11 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
     {
         // queue has no idempotency key. Reserve before the external call so even a crash
         // after enqueue but before the checkpoint cannot cause an automatic second wake.
-        map[taskId] = binding with { After = cursor, Pending = cursor };
+        map[taskId] = binding with
+        {
+            After = cursor, Pending = cursor, LastEventType = type, LastDispatchedAt = DateTimeOffset.UtcNow,
+            LastOutcome = "uncertain", LastError = null
+        };
         Save(directory, map);
         var workspace = Path.GetFileName(directory);
         var prompt = $"Cyberdyne {type} for {workspace}/{taskId} (event {cursor}). Call workspace_index and task_get, verify the current gates and lease, then continue the existing brief. Do not merge or approve.";
@@ -218,14 +232,21 @@ public sealed class CodexSidecar(CyberdyneStorageOptions storage, TaskLeaseStore
         try
         {
             result = await Queue(["queue", "--thread", binding.Thread.ToString(), "--message", prompt], timeout.Token);
+            if (result.ExitCode != 0)
+                throw new InvalidOperationException($"Codex queue failed for {taskId} ({result.ExitCode}). Check the thread before retrying. {result.Stderr}");
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            throw new InvalidOperationException($"Timed out queueing {taskId}, check the thread before retrying.");
+            var timedOut = ex is OperationCanceledException or TimeoutException;
+            var message = timedOut ? $"Timed out queueing {taskId} after 20s. Check the thread before retrying." : ex.Message;
+            map[taskId] = map[taskId] with { LastOutcome = timedOut ? "timed_out" : "failed", LastError = message };
+            Save(directory, map);
+            throw new InvalidOperationException(message, ex);
         }
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException($"Codex queue failed for {taskId} ({result.ExitCode}). Check the thread before retrying. {result.Stderr}");
-        map[taskId] = map[taskId] with { Pending = null };
+        map[taskId] = map[taskId] with
+        {
+            Pending = null, LastOutcome = "queue_accepted", DispatchedCount = binding.DispatchedCount + 1
+        };
         Save(directory, map);
         log.LogInformation("Queued Codex wake for {Workspace}/{TaskId} at {Cursor}", workspace, taskId, cursor);
     }

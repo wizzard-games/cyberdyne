@@ -520,13 +520,13 @@ public static partial class AntigravitySidecarCommand
     private static Task<AgentApiResult> InvokeAgentApiAsync(IReadOnlyList<string> args, CancellationToken ct) =>
         SidecarWatcher.RunProcessAsync("agentapi", args, ct);
 
-    private static string DefaultAntigravityConfigDir() =>
+    internal static string DefaultAntigravityConfigDir() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "config");
 
     private static string DefaultSidecarDirectory(string sidecarId) =>
         Path.Combine(DefaultAntigravityConfigDir(), "sidecars", sidecarId);
 
-    private static Dictionary<string, string> ReadConversationMap(string path)
+    internal static Dictionary<string, string> ReadConversationMap(string path)
     {
         if (!File.Exists(path))
         {

@@ -85,7 +85,7 @@ public sealed class TaskWorkflowTools
         {
             Content = [new TextContentBlock { Text = JsonSerializer.Serialize(summaries, CyberdyneJson.Compact) }],
             StructuredContent = McpAppAssets.BuildTaskPayload("list", workspaceContext.GetWorkspaceKey(), null, summaries,
-                webBaseUrl: workspaceContext.GetWebBaseUrl())
+                webBaseUrl: workspaceContext.GetWebBaseUrl(), wakeTargets: workspaceContext.WakeTargets(list))
         };
     }
 
@@ -104,7 +104,8 @@ public sealed class TaskWorkflowTools
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = JsonSerializer.Serialize(task, CyberdyneJson.Indented) }],
-            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, task, webBaseUrl: workspaceContext.GetWebBaseUrl())
+            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, task, webBaseUrl: workspaceContext.GetWebBaseUrl(),
+                wakeTargets: workspaceContext.WakeTargets([task]))
         };
     }
 

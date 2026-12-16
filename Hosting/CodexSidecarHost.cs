@@ -30,10 +30,15 @@ public sealed class CodexSidecarHost(CodexSidecar sidecar, ILogger<CodexSidecarH
 
     private async Task RunWorkerAsync(string key, CancellationToken ct)
     {
-        try { await sidecar.WatchAsync(key, ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        try
+        {
+            await sidecar.WatchAsync(key, ct);
+            sidecar.Workers.TryRemove(key, out _);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { sidecar.Workers.TryRemove(key, out _); }
         catch (Exception ex)
         {
+            sidecar.Workers[key] = new("Error", ex.Message);
             logger.LogError(ex, "Codex watcher for {Workspace} stopped. Check codex status for pending deliveries. Restarting.", key);
         }
     }

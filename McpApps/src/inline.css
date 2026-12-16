@@ -148,3 +148,15 @@ details[open] > .inline-heading > svg { transform: rotate(180deg); }
 
 /* The web app shows codex.svg as white. Here it follows the host theme. */
 .agent-icon svg { color: inherit; display: inline-block; width: 15px; height: 15px; vertical-align: -3px; }
+
+.inline-task .wake {
+  color: var(--ink-secondary);
+  font: 11px var(--font-mono);
+  background: var(--bg-subtle);
+  padding: 2px 5px;
+  border-radius: 4px;
+  white-space: normal;
+}
+.inline-task .wake.approved { color: var(--state-approved-text); }
+.inline-task .wake.awaiting_review { color: var(--state-review-text); }
+.inline-task .wake.changes_requested { color: var(--state-changes-text); }

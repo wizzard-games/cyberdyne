@@ -735,7 +735,7 @@ function render() {
   const open = payload.webBaseUrl ? (id?: string) => void openInCyberdyne(taskWebUrl(id)!) : null;
   if (payload.mode === 'list' || payload.task) {
     const task = payload.task;
-    const card = task ? taskCard(task, open) : taskList(payload.tasks ?? [], open);
+    const card = task ? taskCard(task, open, payload.wakeTargets) : taskList(payload.tasks ?? [], open, payload.wakeTargets);
     if (statusBanner) {
       card.append(el('div', { class: 'inline-status', role: 'status' },
         statusBanner.openUrl ? 'This host blocked the action. Open the task in Cyberdyne to continue.' : statusBanner.text));

@@ -33,7 +33,8 @@ public static class McpAppAssets
         AgentTask? task,
         IReadOnlyList<AgentTaskSummary>? tasks = null,
         string? message = null,
-        string? webBaseUrl = null)
+        string? webBaseUrl = null,
+        IEnumerable<object>? wakeTargets = null)
     {
         var payload = new
         {
@@ -42,7 +43,8 @@ public static class McpAppAssets
             task,
             tasks,
             message,
-            webBaseUrl
+            webBaseUrl,
+            wakeTargets
         };
         return JsonSerializer.SerializeToElement(payload, CyberdyneJson.Compact);
     }

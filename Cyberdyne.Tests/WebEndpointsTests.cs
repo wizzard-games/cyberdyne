@@ -331,6 +331,34 @@ public sealed class WebEndpointsTests : IClassFixture<CyberdyneWebApplicationFac
     }
 
     [Fact]
+    public async Task SidecarsPageShowsSavedBindingAndSupportsPausing()
+    {
+        const string key = "sidecar-page";
+        await _factory.Services.GetRequiredService<WorkspaceStore>().CreateWorkspaceAsync("Sidecars", key, "");
+        var tasks = _factory.Services.GetRequiredService<TaskLeaseStore>();
+        var sidecar = _factory.Services.GetRequiredService<CodexSidecar>();
+        using var client = _factory.CreateClient();
+        var empty = await client.GetStringAsync($"/workspaces/{key}?tab=sidecars");
+        Assert.Contains("No Tasks bound", empty);
+        var task = await tasks.CreateTaskAsync(key, "Bound task", "Test");
+        var thread = Guid.NewGuid().ToString();
+        Assert.Equal(0, await sidecar.RunAsync(["codex", "bind", task.TaskId, "--workspace", key, "--thread", thread],
+            TextWriter.Null, TextWriter.Null, ""));
+        var board = await client.GetStringAsync($"/workspaces/{key}?tab=tasks&taskId={task.TaskId}");
+        Assert.Contains("Wake Target", board);
+        Assert.Contains(thread, board);
+        var token = ExtractAntiforgeryToken(board);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = token });
+        using var response = await client.PostAsync($"/workspaces/{key}/sidecars/codex/enabled?enabled=false", form);
+        response.EnsureSuccessStatusCode();
+        var page = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Saved bindings are preserved", page);
+        Assert.Contains(thread, page);
+        Assert.Contains("Antigravity", page);
+        Assert.Contains("Queue accepted", page);
+    }
+
+    [Fact]
     public async Task PostCreateTask_RecordsTheUiAsTheActor()
     {
         var store = _factory.Services.GetRequiredService<WorkspaceStore>();

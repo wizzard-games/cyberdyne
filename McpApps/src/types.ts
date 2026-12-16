@@ -124,7 +124,17 @@ export interface AgentTaskSummary {
   claimedBy?: string | null;
 }
 
+export interface WakeTarget {
+  taskId: string;
+  harness: string;
+  conversation: string;
+  status: string;
+  delivery: string;
+  tone: string;
+}
+
 export interface TaskUiPayload {
+  wakeTargets?: WakeTarget[];
   mode: 'task' | 'list' | 'board';
   workspaceKey: string;
   task?: AgentTask | null;

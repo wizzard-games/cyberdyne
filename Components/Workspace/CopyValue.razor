@@ -1,0 +1,18 @@
+@inject IJSRuntime JS
+<button type="button" class="ghost-button btn-sm" @onclick="CopyAsync">@(result ?? Label)</button>
+
+@code {
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "Copy ID";
+    private string? result;
+    protected override void OnParametersSet() => result = null;
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", Value);
+            result = "Copied";
+        }
+        catch (JSException) { result = "Copy failed"; }
+    }
+}

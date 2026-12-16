@@ -3,8 +3,18 @@ using ModelContextProtocol.Server;
 
 namespace Cyberdyne.Mcp;
 
-public sealed class McpWorkspaceContext(IHttpContextAccessor httpContextAccessor)
+public sealed class McpWorkspaceContext(IHttpContextAccessor httpContextAccessor, Hosting.CodexSidecar? sidecar = null)
 {
+    public IEnumerable<object> WakeTargets(IEnumerable<Workflows.AgentTask> tasks)
+    {
+        if (sidecar is null) return [];
+        var snapshot = sidecar.Inspect(GetWorkspaceKey());
+        return tasks.SelectMany(task => snapshot.Targets(task).Select(t => new
+        {
+            task.TaskId, t.Harness, t.Conversation, t.Status, t.Delivery, t.Tone
+        }));
+    }
+
     public string GetWorkspaceKey()
     {
         var value = httpContextAccessor.HttpContext?.Request.RouteValues["workspaceKey"]?.ToString();

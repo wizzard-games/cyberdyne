@@ -14,7 +14,7 @@
 @inject KnowledgeDocumentContentService Content
 @inject IJSRuntime JS
 
-<PageTitle>@(Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Sidecars ? "Sidecars" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
@@ -59,6 +59,7 @@
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
             <a href="@WorkspaceLink("worktrees")" title="Worktrees" aria-label="Worktrees" data-page="Worktrees" aria-current="@(Worktrees ? "page" : null)"><Glyph Name="branch" /><span>Worktrees</span></a>
             <a href="@WorkspaceLink("diff")" title="Diff" aria-label="Diff" data-page="Diff" aria-current="@(Diff ? "page" : null)"><Glyph Name="Diff" /><span>Diff</span></a>
+            <a href="@WorkspaceLink("sidecars")" title="Sidecars" aria-label="Sidecars" data-page="Sidecars" aria-current="@(Sidecars ? "page" : null)"><Glyph Name="Sidecars" /><span>Sidecars</span></a>
         </nav>
         <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
         @if (Knowledge && Session is not null)
@@ -100,7 +101,7 @@
         }
     </aside>
     <div class="mail-main">
-        @if (!Diff && !Worktrees && !Overview)
+        @if (!Sidecars && !Diff && !Worktrees && !Overview)
         {
             <header class="bar top">
                 <div class="tools">
@@ -120,6 +121,10 @@
         @if (Problem is not null)
         {
             <div role="alert" class="warning">@Problem</div>
+        }
+        else if (Sidecars && Current is not null)
+        {
+            <WorkspaceSidecarsTab @key="Current.Key" WorkspaceKey="@Current.Key" />
         }
         else if (Overview && Current is not null)
         {

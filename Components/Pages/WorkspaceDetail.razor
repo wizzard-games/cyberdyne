@@ -1,3 +1,4 @@
+@inject Cyberdyne.Hosting.CodexSidecar Sidecar
 @using Cyberdyne.Components.Workspace
 @using Cyberdyne.Knowledge
 @using Cyberdyne.Mcp
@@ -65,7 +66,7 @@ else
                     <a href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "overview")">Open Overview</a>
                     break;
                 case "tasks":
-                    <WorkspaceTasksTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" FilteredTasks="@FilteredTasks" SelectedTask="@_selectedTask" SelectedTaskId="@SelectedTaskId" SelectedTaskState="@SelectedTaskState" ShowCreateTask="@ShowCreateTask" />
+                    <WorkspaceTasksTab Sidecars="@Sidecar.Inspect(WorkspaceKey)" WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" FilteredTasks="@FilteredTasks" SelectedTask="@_selectedTask" SelectedTaskId="@SelectedTaskId" SelectedTaskState="@SelectedTaskState" ShowCreateTask="@ShowCreateTask" />
                     break;
                 case "assets":
                     <WorkspaceAssetsTab WorkspaceKey="@WorkspaceKey" Tasks="@_tasks" SelectedFilter="@SelectedAssetFilter" />

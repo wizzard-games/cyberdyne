@@ -151,7 +151,8 @@ public sealed class McpAppUiTools
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = string.IsNullOrEmpty(message) ? $"Refreshed task '{taskId}'." : message }],
-            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, refreshed, message: string.IsNullOrEmpty(message) ? null : message)
+            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, refreshed, message: string.IsNullOrEmpty(message) ? null : message,
+                wakeTargets: workspaceContext.WakeTargets([refreshed]))
         };
     }
 
@@ -185,7 +186,8 @@ public sealed class McpAppUiTools
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = $"Answered input request '{requestId}' on task '{taskId}'." }],
-            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, refreshed, message: $"Answered input request '{requestId}'.")
+            StructuredContent = McpAppAssets.BuildTaskPayload("task", workspaceKey, refreshed, message: $"Answered input request '{requestId}'.",
+                wakeTargets: workspaceContext.WakeTargets([refreshed]))
         };
     }
 

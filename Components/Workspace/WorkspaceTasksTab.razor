@@ -100,6 +100,10 @@
                                     <a class="table-row-link" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, task.TaskId, SelectedTaskState)">@task.Title</a>
                                     <div class="table-row-sub">
                                         <code>@task.TaskId</code>
+                                        @foreach (var target in Sidecars?.Targets(task) ?? [])
+                                        {
+                                            <span class="state-pill state-@target.Tone" title="@target.Conversation">@target.Harness · @target.ShortId · @(target.Event == null ? target.Status : target.Delivery)</span>
+                                        }
                                         @if (task.CreatedBy is { } creator)
                                         {
                                             <span class="agent-by">by <AgentIcon Agent="@creator" Action="Created by" /></span>
@@ -164,7 +168,7 @@
 
     @if (SelectedTask is not null)
     {
-        <TaskInspector WorkspaceKey="@WorkspaceKey" Task="@SelectedTask" />
+        <TaskInspector Targets="@(Sidecars?.Targets(SelectedTask) ?? [])" WorkspaceKey="@WorkspaceKey" Task="@SelectedTask" />
     }
     else
     {
@@ -175,6 +179,8 @@
 </div>
 
 @code {
+    [Parameter] public Cyberdyne.Hosting.SidecarStatus? Sidecars { get; set; }
+
     [Parameter, EditorRequired]
     public string WorkspaceKey { get; set; } = "";
 

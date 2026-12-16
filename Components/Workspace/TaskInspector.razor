@@ -32,6 +32,18 @@
         </div>
     </div>
 
+    @foreach (var target in Targets)
+    {
+        <div class="inspector-section">
+            <h4>Wake Target · <a href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "sidecars")">Inspect in Sidecars →</a></h4>
+            <dl class="kv-grid">
+                <dt>Harness</dt><dd><strong>@target.Harness</strong> · @target.Status</dd>
+                <dt>Conversation</dt><dd><code>@target.Conversation</code> <CopyValue Value="@target.Conversation" /></dd>
+                <dt>Delivery</dt><dd><span class="state-pill state-@target.Tone">@target.Delivery @if (target.Event != null) { <text> · event #@target.Event</text> }</span></dd>
+            </dl>
+            @if (target.Error != null) { <div class="review-box">@target.Error</div> }
+        </div>
+    }
     @if (openRequests.Count > 0)
     {
         <div class="inspector-section">
@@ -138,6 +150,8 @@
 <AttachmentViewer WorkspaceKey="@WorkspaceKey" Task="@Task" />
 
 @code {
+    [Parameter] public IEnumerable<Cyberdyne.Hosting.WakeTarget> Targets { get; set; } = [];
+
     [Parameter, EditorRequired]
     public string WorkspaceKey { get; set; } = "";
 
