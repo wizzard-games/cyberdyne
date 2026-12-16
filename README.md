@@ -68,6 +68,8 @@ This needs Node.js, because Claude Desktop reaches Cyberdyne through the [`mcp-r
 
 Put `.html` files in `.cyberdyne/pages/` under the workspace root. Cyberdyne serves them at `/workspaces/<key>/pages/`, and a change shows on the next refresh. `index.html` is the page for a folder.
 
+- **In the UI:** **Pages** in the sidebar lists the files and shows a page in a frame.
+- **From a Knowledge doc:** link to the file by its relative path, such as `[Report](../pages/report.html)` from `.cyberdyne/kb/PLAN.md`.
 - **Assets:** a page can link to CSS and image files in the same folder tree. The Claude Desktop browser pane blocks those links, so put CSS and images inline for a page you open there. Put scripts and data inline in the HTML: Cyberdyne refuses `.js` and `.json` files, because any website could read them from localhost.
 - **Sandbox:** inline script runs, but it cannot read the Cyberdyne UI, call MCP, or load anything from another workspace or the internet. Cookies, `localStorage` and form posts do not work.
 

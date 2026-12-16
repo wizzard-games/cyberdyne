@@ -15,6 +15,7 @@ public partial class Home
     [SupplyParameterFromQuery(Name="docId")] public string? DocumentId { get; set; }
     [SupplyParameterFromQuery(Name="item")] public string? ItemId { get; set; }
     [SupplyParameterFromQuery(Name="inboxKind")] public string? InboxKind { get; set; }
+    [SupplyParameterFromQuery(Name="page")] public string? PagePath { get; set; }
 
     private sealed record Row(WorkspaceRecord Workspace, WorkspaceInboxItem Item);
     private WorkspacePortfolioRollup? PortfolioData;
@@ -31,6 +32,7 @@ public partial class Home
     private bool Sidecars => Tab == "sidecars";
     private bool Worktrees => Tab == "worktrees";
     private bool Diff => Tab == "diff";
+    private bool Pages => Tab == "pages";
     private bool Inbox => Tab == "inbox";
     private bool Knowledge => Tab is "documents" or "knowledge";
     private bool Ideas => Tab == "ideas";

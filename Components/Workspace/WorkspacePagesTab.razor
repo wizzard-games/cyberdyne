@@ -1,0 +1,89 @@
+@using Microsoft.AspNetCore.Components.Sections
+@using Cyberdyne.Components.Pages
+@using Cyberdyne.Storage
+@using Cyberdyne.Workspaces
+@inject NavigationManager Navigation
+
+<SectionContent SectionName="page-files">
+    <div class="studio explorer-pane">
+        <aside class="files">
+            <div class="bar"><h3>Pages <small>@files.Count</small></h3></div>
+            <div class="tree">
+                @foreach (var file in files)
+                {
+                    <button data-file style="--level:0" title="@file.Path" class="@(file == selected ? "active" : "")" aria-current="@(file == selected ? "page" : null)"
+                            @onclick="() => Navigation.NavigateTo(WorkspacePageFiles.TabUrl(Workspace.Key, file.Path))">
+                        <Glyph Name="Pages" Size="14" /><span class="trunc">@file.Path</span>
+                        <time title="@file.Modified.ToLocalTime()">@Home.Age(file.Modified)</time>
+                    </button>
+                }
+                @if (files.Count == 0) { <p class="muted no-files">No pages</p> }
+            </div>
+        </aside>
+        <div class="grip" title="Drag to resize"></div>
+    </div>
+</SectionContent>
+
+@if (selected is not null)
+{
+    var url = WorkspacePageFiles.FileUrl(Workspace.Key, selected.Path);
+    <main class="page-view">
+        <div class="page-bar">
+            <Glyph Name="Pages" Size="15" /><span>.cyberdyne/pages</span><Glyph Name="right" Size="12" />
+            <strong class="trunc">@selected.Path</strong>
+            <button @onclick="Reload"><Glyph Name="refresh" Size="14" />Reload</button>
+            <a href="@url" target="_blank" rel="noopener"><Glyph Name="external" Size="14" />Open in new tab</a>
+        </div>
+        <iframe @key="reloads" src="@url" title="@selected.Path"></iframe>
+    </main>
+}
+else
+{
+    <main class="no-page">
+        <Glyph Name="Pages" Size="34" />
+        @if (files.Count > 0)
+        {
+            <h2>Page not found</h2>
+            <p><code>@Page</code> is not in <code>.cyberdyne/pages</code>. Select another page.</p>
+        }
+        else if (string.IsNullOrWhiteSpace(Workspace.RootPath))
+        {
+            <h2>No pages yet</h2>
+            <p>This workspace has no root folder, so it cannot hold pages.</p>
+        }
+        else
+        {
+            var folder = WorkspacePageFiles.Folder(Workspace.RootPath);
+            <h2>No pages yet</h2>
+            <p>Put an <code>.html</code> file in this folder. Create the folder if it does not exist.</p>
+            <div class="folder"><code>@folder</code><CopyValue Value="@folder" Label="Copy path" /></div>
+            <p>You can also ask an agent to write one. Scripts and data must be inline in the HTML.</p>
+        }
+    </main>
+}
+
+@code {
+    [Parameter, EditorRequired] public WorkspaceRecord Workspace { get; set; } = default!;
+    [Parameter] public string? Page { get; set; }
+
+    private IReadOnlyList<WorkspacePageFile> files = [];
+    private WorkspacePageFile? selected;
+    private int reloads;
+
+    // The parent keys this component by URL, so a new page means a new instance.
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        files = WorkspacePageFiles.List(Workspace);
+        selected = string.IsNullOrEmpty(Page)
+            ? files.FirstOrDefault(file => file.Path.Equals("index.html", StringComparison.OrdinalIgnoreCase)) ?? files.MaxBy(file => file.Modified)
+            : files.FirstOrDefault(file => file.Path.Equals(Page, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void Reload()
+    {
+        Load();
+        reloads++;
+    }
+}

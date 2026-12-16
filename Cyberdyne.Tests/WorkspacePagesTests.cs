@@ -1,5 +1,7 @@
 using System.Net;
+using Cyberdyne.Knowledge;
 using Cyberdyne.Storage;
+using Cyberdyne.Workspaces;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -113,6 +115,62 @@ public sealed class WorkspacePagesTests : IClassFixture<CyberdyneWebApplicationF
 
         Assert.Equal(HttpStatusCode.NotFound, known.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task Tab_ListsThePagesAndFramesTheSelectedOne()
+    {
+        using var client = await CreateClientAsync(
+            ("index.html", "home"), ("reports/week 1.html", "report"), ("site.css", ""), (".draft.html", ""), (".git/x.html", ""));
+
+        var home = await client.GetStringAsync($"/workspaces/{_key}?tab=pages");
+        var report = await client.GetStringAsync($"/workspaces/{_key}?tab=pages&page=reports%2Fweek%201.html");
+        var missing = await client.GetStringAsync($"/workspaces/{_key}?tab=pages&page=..%2Fsecret.html");
+
+        Assert.Contains("title=\"reports/week 1.html\"", home);
+        Assert.DoesNotContain("draft.html", home);
+        Assert.DoesNotContain("x.html", home.Replace("index.html", ""));
+        Assert.Contains($"<iframe src=\"/workspaces/{_key}/pages/index.html\"", home);
+        Assert.Contains($"<iframe src=\"/workspaces/{_key}/pages/reports/week%201.html\"", report);
+        Assert.Contains("Page not found", missing);
+        Assert.DoesNotContain("<iframe", missing);
+    }
+
+    [Fact]
+    public async Task Tab_WithoutPagesNamesTheFolder()
+    {
+        using var client = await CreateClientAsync();
+
+        var html = await client.GetStringAsync($"/workspaces/{_key}?tab=pages");
+
+        Assert.Contains("No pages yet", html);
+        Assert.Contains(WebUtility.HtmlEncode(Path.Combine(_repo.Root, ".cyberdyne", "pages")), html);
+    }
+
+    [Theory]
+    [InlineData("../pages/reports/week%201.html#totals", "reports/week 1.html")]
+    [InlineData("../pages/missing.html", null)]
+    [InlineData("../secret.html", null)]
+    [InlineData("/pages/index.html", null)]
+    [InlineData("../pages/%00.html", null)]
+    public async Task KnowledgeLink_OpensAnExistingPageInTheTab(string target, string? page)
+    {
+        var kb = Path.Combine(_repo.Root, ".cyberdyne", "kb");
+        Directory.CreateDirectory(kb);
+        await File.WriteAllTextAsync(Path.Combine(kb, "doc.md"), $"---\nid: doc\ntype: wiki\n---\n# Doc\n\n[Link]({target})\n");
+        using var client = await CreateClientAsync(("index.html", ""), ("reports/week 1.html", ""), ("../secret.html", ""));
+        var workspace = (await _factory.Services.GetRequiredService<WorkspaceStore>().GetWorkspaceAsync(_key))! with
+        {
+            Knowledge = new WorkspaceKnowledgeConfig { Roots = [new WorkspaceKnowledgeRoot("kb", kb)] }
+        };
+        var index = _repo.CreateKnowledgeIndex();
+        await index.RebuildWorkspaceAsync(workspace);
+
+        var view = await new KnowledgeDocumentContentService(index).ReadAsync(workspace, "doc", _key, "", "");
+
+        Assert.Contains(
+            page is null ? "knowledge-link unresolved" : $"href=\"{WebUtility.HtmlEncode(WorkspacePageFiles.TabUrl(_key, page))}\" class=\"knowledge-link resolved\"",
+            view!.RenderedHtml);
     }
 
     private async Task<HttpClient> CreateClientAsync(params (string Path, string Content)[] pages)

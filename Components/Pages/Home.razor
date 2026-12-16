@@ -17,11 +17,11 @@
 @inject ILogger<Home> Log
 @implements IDisposable
 
-<PageTitle>@(Sidecars ? "Sidecars" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Sidecars ? "Sidecars" : Pages ? "Pages" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
-<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Diff ? "diff-shell" : "") @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
+<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Pages ? "pages-shell" : "") @(Diff ? "diff-shell" : "") @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
     <aside class="shell-side">
         <button class="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" data-sidebar>
             <Glyph Name="left" Size="16" />
@@ -59,6 +59,7 @@
             <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
             <a href="@WorkspaceLink("tasks")" title="Tasks" aria-label="Tasks" data-page="Tasks" aria-current="@(Tab == "tasks" ? "page" : null)"><Glyph Name="Review" /><span>Tasks</span></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
+            <a href="@WorkspaceLink("pages")" title="Pages" aria-label="Pages" data-page="Pages" aria-current="@(Pages ? "page" : null)"><Glyph Name="Pages" /><span>Pages</span></a>
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
             <a href="@WorkspaceLink("worktrees")" title="Worktrees" aria-label="Worktrees" data-page="Worktrees" aria-current="@(Worktrees ? "page" : null)"><Glyph Name="branch" /><span>Worktrees</span></a>
             <a href="@WorkspaceLink("diff")" title="Diff" aria-label="Diff" data-page="Diff" aria-current="@(Diff ? "page" : null)"><Glyph Name="Diff" /><span>Diff</span></a>
@@ -90,6 +91,10 @@
         else if (Worktrees)
         {
             <SectionOutlet SectionName="worktree-filters" />
+        }
+        else if (Pages)
+        {
+            <SectionOutlet SectionName="page-files" />
         }
         else if (Diff)
         {
@@ -139,6 +144,10 @@
         else if (Worktrees && Current is not null)
         {
             <WorkspaceWorktreesTab @key="Nav.Uri" Workspace="Current" />
+        }
+        else if (Pages && Current is not null)
+        {
+            <WorkspacePagesTab @key="Nav.Uri" Workspace="Current" Page="@PagePath" />
         }
         else if (Diff && Current is not null)
         {

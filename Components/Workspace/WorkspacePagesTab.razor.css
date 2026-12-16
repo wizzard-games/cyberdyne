@@ -1,0 +1,24 @@
+.page-view { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.page-bar {
+    display:flex; align-items:center; gap:7px; flex:none; min-width:0; padding:9px 16px;
+    border-bottom:1px solid var(--line); color:var(--dim); font-size:12px;
+}
+.page-bar strong { flex:1; color:var(--sub); font-weight:400; }
+.page-bar :is(button,a) {
+    display:inline-flex; align-items:center; gap:7px; flex:none; padding:7px 10px;
+    border:1px solid var(--line); border-radius:7px; color:var(--ink); font-size:12px; font-weight:500;
+    transition:all 0.2s cubic-bezier(0.4,0,0.2,1);
+}
+.page-bar :is(button,a):hover { background:var(--hover); border-color:var(--sub); }
+/* A page without its own background gets the browser default, which is white. */
+iframe { flex:1; min-height:0; width:100%; border:0; background:#fff; }
+.no-page { margin:auto; padding:24px; max-width:680px; text-align:center; color:var(--sub); font-size:14px; }
+.no-page ::deep > svg { display:block; margin:auto; color:var(--dim); }
+.no-page ::deep button { color:var(--accent); }
+.no-page h2 { margin:14px 0; color:var(--ink); }
+.no-page .folder { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px; margin:18px 0; }
+.no-page .folder code { padding:9px 14px; border:1px solid var(--line); border-radius:7px; color:var(--ink); font-size:13px; overflow-wrap:anywhere; }
+.no-files { margin:0; padding:0 10px; font-size:13px; }
+@media (max-width:760px) {
+    .page-bar > span, .page-bar ::deep > svg { display:none; }
+}
