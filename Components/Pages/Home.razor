@@ -13,6 +13,9 @@
 @inject KnowledgeIndexService Index
 @inject KnowledgeDocumentContentService Content
 @inject IJSRuntime JS
+@inject Cyberdyne.Mcp.ResourceChangeNotifier Changes
+@inject ILogger<Home> Log
+@implements IDisposable
 
 <PageTitle>@(Sidecars ? "Sidecars" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
@@ -168,7 +171,7 @@
                     </section>
                     @if (Selected is { } selected)
                     {
-                        <WorkspaceInboxTab @key="selected" WorkspaceKey="@selected.Workspace.Key" SelectedItem="@selected.Item" Global="@(Current is null)" CloseUrl="@MailUrl(Filter)" />
+                        <WorkspaceInboxTab @key="(selected.Workspace.Key, selected.Item.ItemId)" WorkspaceKey="@selected.Workspace.Key" SelectedItem="@selected.Item" Global="@(Current is null)" CloseUrl="@MailUrl(Filter)" />
                     }
                 </div>
             </main>
@@ -186,7 +189,7 @@
             <main class="other @(Tab == "tasks" ? "tasks-page" : "")">
                 @if (DirectoryPage) { <Workspaces /> }
                 else if (Current is null) { <Portfolio /> }
-                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="DetailKey" Location="@Nav.Uri" /> }
+                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="DetailKey" Location="@Nav.Uri" Revision="Revision" /> }
             </main>
         }
     </div>
