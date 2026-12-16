@@ -366,7 +366,7 @@ a.message.chosen{background:var(--soft);box-shadow:inset 2px 0 var(--accent)}
 .shell-side nav{display:grid;gap:4px;padding:14px 12px;border-bottom:1px solid var(--line)}
 .shell-side nav a{color:var(--sub);font-size:14px;font-weight:500;border-radius:8px;gap:11px;padding:9px 12px}
 .shell-side nav [data-page=Inbox]{--nav-tone:var(--accent)}
-.shell-side nav [data-page=Knowledge]{--nav-tone:#60d4ba}
+.shell-side nav :is([data-page=Knowledge],[data-page=Pages]){--nav-tone:#60d4ba}
 .shell-side nav svg{color:var(--nav-tone)}
 .shell-side nav a:hover{background:var(--hover);color:var(--ink)}
 .shell-side nav a[aria-current]{background:color-mix(in srgb,var(--nav-tone) 12%,transparent);color:var(--ink);font-weight:600}
@@ -422,7 +422,7 @@ a.message.chosen{background:var(--soft);box-shadow:inset 2px 0 var(--accent)}
 .mail-main{min-height:calc(100dvh - var(--brand-height))}
 .shell-side{position:static;height:var(--brand-height);display:flex;flex-direction:row;align-items:center;justify-content:space-between;border:0;border-bottom:1px solid var(--line);padding:0 3%;gap:6px}
 .shell-side nav{display:flex;padding:0;border:0;gap:3px}
-.shell-side nav a{padding:7px;font-size:12px;gap:6px}
+.shell-side nav a{padding:7px 5px;font-size:12px;gap:6px}
 .shell-side nav a svg{width:15px}
 .shell-side nav small,.shell-side .mailbox{display:none}
 .mail-main .top{padding:6px 4%;gap:6px;height:var(--top-height)}
@@ -679,13 +679,13 @@ input{width:100%}
 }
 
 .shell-side nav :is([data-page=Overview],[data-page=Tasks],[data-page=Worktrees],[data-page=Sidecars]){--nav-tone:var(--accent)}
-.worktrees-shell .mail-main{height:100dvh;background:var(--bg)}
+.worktrees-shell .mail-main,.pages-shell .mail-main{height:100dvh;background:var(--bg)}
 .worktrees-shell,.overview{--pr-merged:#c4a1ff;--mint:#60d4ad;--gold:#efbc71}
 @media(max-width:760px){
-    .worktrees-shell .mail-main{height:calc(100dvh - var(--brand-height))}
+    .worktrees-shell .mail-main,.pages-shell .mail-main{height:calc(100dvh - var(--brand-height))}
 }
 
-:is(.diff-shell,.worktrees-shell) .mail-main {
+:is(.diff-shell,.worktrees-shell,.pages-shell) .mail-main {
     display:grid; grid-template-rows:var(--top-height) minmax(0,1fr); grid-template-columns:minmax(0,1fr);
 }
 :is(.diff-shell,.worktrees-shell) .mail-main > :is(.review,.worktree-board) { min-height:0; }

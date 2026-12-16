@@ -1,5 +1,6 @@
 using Cyberdyne.Knowledge;
 using Cyberdyne.Storage;
+using Cyberdyne.Workspaces;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
@@ -12,7 +13,6 @@ namespace Cyberdyne.Hosting;
 /// </summary>
 public static class WorkspacePages
 {
-    private static readonly string Folder = Path.Combine(".cyberdyne", "pages");
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
     public static async Task<IResult> GetAsync(
@@ -28,7 +28,7 @@ public static class WorkspacePages
             return TypedResults.NotFound();
         }
 
-        var pagesRoot = Path.GetFullPath(Path.Combine(rootPath, Folder));
+        var pagesRoot = WorkspacePageFiles.Folder(rootPath);
         if (!Directory.Exists(pagesRoot))
         {
             return TypedResults.NotFound();

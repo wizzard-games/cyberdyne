@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using Cyberdyne.Markdown;
 using Cyberdyne.Storage;
+using Cyberdyne.Workspaces;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -75,7 +76,7 @@ public sealed partial class KnowledgeDocumentContentService
                 detail.VirtualPath,
                 preserveFrontMatter: true,
                 cancellationToken);
-        var rendered = RenderMarkdown(markdownForRender, linkPreviews, resolveDocumentUrl);
+        var rendered = RenderMarkdown(workspace, detail, markdownForRender, linkPreviews, resolveDocumentUrl);
 
         return new KnowledgeDocumentContentView(
             detail,
@@ -133,6 +134,8 @@ public sealed partial class KnowledgeDocumentContentService
     }
 
     internal static string RenderMarkdown(
+        WorkspaceRecord workspace,
+        KnowledgeDocumentDetail detail,
         string markdown,
         IReadOnlyList<KnowledgeLinkPreview> previews,
         Func<string, string> resolveDocumentUrl)
@@ -151,6 +154,11 @@ public sealed partial class KnowledgeDocumentContentService
             {
                 var externalTitle = HtmlAttributeEncode(href);
                 return $"""<a href="{HtmlAttributeEncode(href)}" class="knowledge-link external" title="{externalTitle}" target="_blank" rel="noopener noreferrer">{inner}<span class="link-popover"><strong>External link</strong><span>{HtmlEncode(href)}</span></span></a>""";
+            }
+
+            if (WorkspacePageFiles.FindLinked(workspace, detail, href) is { } page)
+            {
+                return $"""<a href="{HtmlAttributeEncode(WorkspacePageFiles.TabUrl(workspace.Key, page.Path))}" class="knowledge-link resolved">{inner}<span class="link-popover"><strong>Page</strong><span>.cyberdyne/pages/{HtmlEncode(page.Path)}</span><span>Opens in Pages.</span></span></a>""";
             }
 
             if (!previewByTarget.TryGetValue(href, out var preview) || !preview.IsResolved || string.IsNullOrWhiteSpace(preview.DocumentId))
