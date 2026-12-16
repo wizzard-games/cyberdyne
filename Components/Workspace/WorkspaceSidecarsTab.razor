@@ -12,7 +12,7 @@
     var queued = data.Bindings.Values.Sum(b => b.DispatchedCount);
     var state = data.Watcher.State;
     <section class="sidecars">
-        <header><h1>Sidecars</h1><code>@WorkspaceKey</code> Wake routing &amp; delivery diagnostics
+        <header><code>@WorkspaceKey</code> Wake routing &amp; delivery diagnostics
             <small>Checked @checkedAt.ToString("HH:mm:ss") UTC</small>
             <button class="secondary-button btn-sm" disabled="@busy" @onclick="Refresh">Refresh</button>
         </header>

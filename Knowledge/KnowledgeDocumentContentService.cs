@@ -113,15 +113,20 @@ public sealed partial class KnowledgeDocumentContentService
         return previews;
     }
 
+    internal static string RenderBody(string body)
+    {
+        var document = MarkdigMarkdown.Parse(body, Pipeline);
+        NeutralizeUnsafeLinks(document);
+        return document.ToHtml(Pipeline);
+    }
+
     internal static string RenderMarkdown(
         string markdown,
         IReadOnlyList<KnowledgeLinkPreview> previews,
         Func<string, string> resolveDocumentUrl)
     {
         _ = FrontMatter.Parse(markdown, out var body);
-        var document = MarkdigMarkdown.Parse(body, Pipeline);
-        NeutralizeUnsafeLinks(document);
-        var html = document.ToHtml(Pipeline);
+        var html = RenderBody(body);
         var previewByTarget = previews
             .GroupBy(preview => preview.Target, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);

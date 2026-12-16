@@ -81,7 +81,8 @@
                 }
                 </div>
             </section>
-            <a class="local" href="/workspaces" title="Manage workspaces"><i class="dot"></i>Manage workspaces</a></div>
+            @Tools
+            </div>
         }
         else if (Worktrees)
         {
@@ -101,23 +102,25 @@
         }
     </aside>
     <div class="mail-main">
-        @if (!Sidecars && !Diff && !Worktrees && !Overview)
-        {
-            <header class="bar top">
-                <div class="tools">
-                    @if (Knowledge && ReturnUrl is not null)
-                    {
-                        <a class="return" href="@ReturnUrl"><Glyph Name="back" /> Return to task</a>
-                    }
-                    @if (Current is not null)
-                    {
-                        <button class="more" popovertarget="workspace-tools"><Glyph Name="all" Size="15" /> Tools <Glyph Name="down" Size="14" /></button>
-                        <div popover id="workspace-tools">@Tools</div>
-                    }
+        <header class="bar top">
+            <h1 class="page-name">@PageName</h1>
+            @if (Knowledge && ReturnUrl is not null)
+            {
+                <a class="return" href="@ReturnUrl"><Glyph Name="back" /> Return to task</a>
+            }
+            <SignalWave @key="Current?.Key" WorkspaceKeys="PortfolioData.Workspaces.Select(w => w.Workspace.Key).Where(k => Current is null || k == Current.Key)" />
+            @if (PortfolioData.Workspaces.Count > 0)
+            {
+                <div class="quick-create">
+                    <a href="@CreateUrl(CreateIdea)">＋ @(CreateIdea ? "New Idea" : "New Task")</a>
+                    <button popovertarget="create-menu" aria-label="Choose what to create"><Glyph Name="down" /></button>
+                    <div popover id="create-menu">
+                        <a href="@CreateUrl(false)" @onclick="() => CreateIdea = false"><Glyph Name="Review" /> New Task</a>
+                        <a href="@CreateUrl(true)" @onclick="() => CreateIdea = true"><Glyph Name="Idea" /> New Idea</a>
+                    </div>
                 </div>
-                <SignalWave @key="Current?.Key" WorkspaceKeys="PortfolioData.Workspaces.Select(w => w.Workspace.Key).Where(k => Current is null || k == Current.Key)" />
-            </header>
-        }
+            }
+        </header>
         @if (Problem is not null)
         {
             <div role="alert" class="warning">@Problem</div>
@@ -141,7 +144,7 @@
         else if (Inbox)
         {
             <main class="canvas">
-                <h1 class="inbox-title">@(Filter == "" ? "Inbox" : Folders.First(x=>x.Key==Filter).Label)</h1>
+                @if (Filter != "") { <h2 class="inbox-title">@Folders.First(x=>x.Key==Filter).Label</h2> }
                 <div class="mail-body @(Selected is null ? "" : "reading")">
                     <section class="messages">
                         @if (Visible.Count == 0)
@@ -180,10 +183,10 @@
         }
         else
         {
-            <main class="other">
+            <main class="other @(Tab == "tasks" ? "tasks-page" : "")">
                 @if (DirectoryPage) { <Workspaces /> }
                 else if (Current is null) { <Portfolio /> }
-                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="Nav.Uri" /> }
+                else { <WorkspaceDetail WorkspaceKey="@Current.Key" @key="DetailKey" Location="@Nav.Uri" /> }
             </main>
         }
     </div>
@@ -206,12 +209,11 @@
     private RenderFragment Tools => @<section class="tool-links">
         @if (Current is not null)
         {
+            <div class="caps">Tools</div>
             @foreach (var (tab, title) in Links)
             {
                 <a href="@WorkspaceUiFormatting.TabUrl(Current.Key, tab)" class="@(tab==Tab ? "chosen" : "")">@title</a>
             }
         }
-        <a href="/workspaces">Manage workspaces</a>
-        <a href="/?tab=portfolio">Control Center</a>
     </section>;
 }

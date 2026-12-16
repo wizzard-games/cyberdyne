@@ -44,7 +44,7 @@
                         <span class="muted">@WorkspaceUiFormatting.FormatBytes(attachment.SizeBytes)@(string.IsNullOrWhiteSpace(attachment.AddedBy) ? "" : $" / {WorkspaceUiFormatting.ShortActor(attachment.AddedBy)}") / @attachment.CreatedAt.ToString("HH:mm")</span>
                         <form method="post" action="@($"{url}/delete")" data-enhance="false" onsubmit="return confirm('Remove this attachment?');">
                             <AntiforgeryToken />
-                            <button type="submit" class="secondary-button attachment-remove">Remove</button>
+                            <button type="submit" class="secondary-button attachment-remove" aria-label="Remove @attachment.FileName">×</button>
                         </form>
                     </figcaption>
                 </figure>

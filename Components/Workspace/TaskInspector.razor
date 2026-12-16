@@ -1,3 +1,4 @@
+@inject NavigationManager Navigation
 @using Cyberdyne.Workflows
 @using Cyberdyne.Workspaces
 
@@ -10,8 +11,8 @@
 
 <aside class="task-inspector" aria-label="Task detail">
     <div class="inspector-header">
-        <div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <div class="task-heading">
+            <div class="task-meta">
                 <span class="state-pill state-@Task.State">@TaskSignOffRules.FormatState(Task.State)</span>
                 <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(Task.Priority)">P@(Task.Priority)</span>
                 @if (!string.IsNullOrWhiteSpace(Task.RequiredAgentKey))
@@ -26,6 +27,28 @@
                 {
                     <span class="role-chip design">design</span>
                 }
+                <time title="@Task.UpdatedAt.ToLocalTime()">Updated @Cyberdyne.Components.Pages.Home.Age(Task.UpdatedAt)</time>
+                <span id="copy-status" role="status"></span>
+                <button class="secondary-button task-actions" popovertarget="task-menu">Actions <Glyph Name="down" Size="14" /></button>
+                <div popover id="task-menu">
+                    <button data-copy="@Navigation.ToAbsoluteUri(WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, Task.TaskId))">Copy task link</button>
+                    <button data-copy="@Task.TaskId">Copy task ID</button>
+                    <button data-dialog="attach-file">Attach file…</button>
+                    @if (Task.Lease is not null)
+                    {
+                        <form method="post" action="@WorkspaceUiFormatting.TaskForceReleaseAction(WorkspaceKey, Task.TaskId)" data-enhance="false">
+                            <AntiforgeryToken />
+                            <button type="submit" class="danger-button btn-sm">Force Release Lease</button>
+                        </form>
+                    }
+                    @if (!Task.HasActiveLease)
+                    {
+                        <form method="post" action="@WorkspaceUiFormatting.TaskDeleteAction(WorkspaceKey, Task.TaskId)" data-enhance="false" onsubmit="return confirm('Delete this task with its events, attachments and input requests? This cannot be undone.');">
+                            <AntiforgeryToken />
+                            <button type="submit" class="danger-button btn-sm">Delete Task</button>
+                        </form>
+                    }
+                </div>
             </div>
             <h2>@Task.Title</h2>
             <code>@Task.TaskId</code>
@@ -73,14 +96,6 @@
             <summary>Description</summary>
             @DescriptionBody()
         </details>
-        <details class="inspector-fold">
-            <summary>Lease &amp; Worktree</summary>
-            @LeaseBody()
-        </details>
-        <details class="inspector-fold">
-            <summary>Audit Timeline (@Task.Events.Count)</summary>
-            @TimelineBody()
-        </details>
     }
     else
     {
@@ -88,14 +103,7 @@
             <h4>Description</h4>
             @DescriptionBody()
         </div>
-        <div class="inspector-section">
-            <h4>Lease &amp; Worktree</h4>
-            @LeaseBody()
-        </div>
-        @foreach (var role in TaskAttachmentRoles.All)
-        {
-            <TaskAttachmentGroup WorkspaceKey="@WorkspaceKey" Task="@Task" Role="@role" />
-        }
+
         @AttachmentUpload()
         @if (Task.Review is not null
             || Task.State == TaskLeaseStates.AwaitingReview
@@ -140,11 +148,15 @@
                 </div>
             </div>
         }
-        <div class="inspector-section">
-            <h4>Audit Timeline (@Task.Events.Count)</h4>
-            @TimelineBody()
-        </div>
     }
+    <details class="inspector-fold">
+        <summary>Lease &amp; Worktree</summary>
+        @LeaseBody()
+    </details>
+    <details class="inspector-fold">
+        <summary>Audit timeline (@Task.Events.Count)</summary>
+        @TimelineBody()
+    </details>
 </aside>
 
 <AttachmentViewer WorkspaceKey="@WorkspaceKey" Task="@Task" />
@@ -166,7 +178,10 @@
             }
             else
             {
-                <div style="white-space:pre-wrap;font-size:0.86rem;line-height:1.55;">@Task.Description</div>
+                <task-description>
+                    <div class="preview-window"><div class="task-markdown">@((MarkupString)Cyberdyne.Knowledge.KnowledgeDocumentContentService.RenderBody(Task.Description))</div></div>
+                    <button type="button" hidden aria-expanded="false">Show full description</button>
+                </task-description>
             }
         </div>;
 
@@ -220,24 +235,8 @@
                         <code>@WorkspaceUiFormatting.ShortSha(Task.Worktree?.BaseSha)</code> &rarr; <code>@WorkspaceUiFormatting.ShortSha(Task.Worktree?.HeadSha)</code>
                     </dd>
                 }
-                <dt>Updated</dt>
-                <dd>@Task.UpdatedAt.ToString("u")</dd>
             </dl>
 
-            @if (Task.Lease is not null)
-            {
-                <form method="post" action="@WorkspaceUiFormatting.TaskForceReleaseAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:6px;">
-                    <AntiforgeryToken />
-                    <button type="submit" class="danger-button btn-sm">Force Release Lease</button>
-                </form>
-            }
-            @if (!Task.HasActiveLease)
-            {
-                <form method="post" action="@WorkspaceUiFormatting.TaskDeleteAction(WorkspaceKey, Task.TaskId)" data-enhance="false" style="margin-top:6px;" onsubmit="return confirm('Delete this task with its events, attachments and input requests? This cannot be undone.');">
-                    <AntiforgeryToken />
-                    <button type="submit" class="danger-button btn-sm">Delete Task</button>
-                </form>
-            }
         </div>;
 
     private static RenderFragment AgentName(TaskAgent? agent) =>
@@ -256,21 +255,54 @@
             }
         </text>;
 
+    private bool ShowAllAttachments;
+
     private RenderFragment AttachmentUpload() =>
         @<div class="inspector-section">
-            <h4>@(Task.Attachments.Count == 0 ? "Attachments (0)" : "Add attachment")</h4>
-            <form class="attachment-upload" method="post" enctype="multipart/form-data" action="@WorkspaceUiFormatting.TaskAttachmentsAction(WorkspaceKey, Task.TaskId)" data-enhance="false" data-attachment-paste>
-                <AntiforgeryToken />
-                <input type="file" name="files" multiple required />
-                <select name="role" aria-label="Attachment role">
-                    @foreach (var role in new[] { TaskAttachmentRoles.Evidence, TaskAttachmentRoles.Design, TaskAttachmentRoles.Asset })
-                    {
-                        <option value="@role">Role: @role</option>
-                    }
-                </select>
-                <input type="text" name="description" placeholder="What to judge / note - click here and paste a screenshot" autocomplete="off" />
-                <button type="submit" class="secondary-button btn-sm">Attach</button>
-            </form>
+            <div class="files-heading">
+                <h4>Attachments (@Task.Attachments.Count)</h4>
+                <button class="secondary-button btn-sm" data-dialog="attach-file"><Glyph Name="upload" Size="14" /> Attach</button>
+            </div>
+            @if (!TaskSignOffRules.IsSignOffMode(Task))
+            {
+                @foreach (var file in Task.Attachments.Take(ShowAllAttachments ? Task.Attachments.Count : 2))
+                {
+                    var url = WorkspaceUiFormatting.TaskAttachmentUrl(WorkspaceKey, file);
+                    <div class="task-file">
+                        <a href="@url" target="_blank" rel="noopener" title="@file.Description"
+                           data-viewer-open="@(file.IsImage ? TaskSignOffRules.ViewerIndex(Task, file) : (int?)null)">
+                            <Glyph Name="file" /> @file.FileName
+                        </a>
+                        <span class="role-chip @file.Role">@file.Role</span>
+                        <small>@WorkspaceUiFormatting.FormatBytes(file.SizeBytes)</small>
+                        <form method="post" action="@($"{url}/delete")" data-enhance="false" onsubmit="return confirm('Remove this attachment?');">
+                            <AntiforgeryToken />
+                            <button class="attachment-remove" aria-label="Remove @file.FileName">×</button>
+                        </form>
+                    </div>
+                }
+                @if (Task.Attachments.Count > 2)
+                {
+                    <button class="file-toggle" aria-expanded="@ShowAllAttachments" @onclick="() => ShowAllAttachments = !ShowAllAttachments">
+                        @(ShowAllAttachments ? "Show fewer attachments" : $"Show all {Task.Attachments.Count} attachments")
+                    </button>
+                }
+            }
+            <dialog id="attach-file" aria-label="Add attachment">
+                <div class="files-heading"><h3>Add attachment</h3><button data-dismiss aria-label="Close">×</button></div>
+                <form class="attachment-upload" method="post" enctype="multipart/form-data" action="@WorkspaceUiFormatting.TaskAttachmentsAction(WorkspaceKey, Task.TaskId)" data-enhance="false" data-attachment-paste>
+                    <AntiforgeryToken />
+                    <input type="file" name="files" aria-label="Files" multiple required />
+                    <select name="role" aria-label="Attachment role">
+                        @foreach (var role in new[] { TaskAttachmentRoles.Evidence, TaskAttachmentRoles.Design, TaskAttachmentRoles.Asset })
+                        {
+                            <option value="@role">Role: @role</option>
+                        }
+                    </select>
+                    <input type="text" name="description" aria-label="Attachment notes" placeholder="Add notes or paste a screenshot" autocomplete="off" />
+                    <button type="submit" class="secondary-button btn-sm">Attach</button>
+                </form>
+            </dialog>
         </div>;
 
     private RenderFragment TimelineBody() =>

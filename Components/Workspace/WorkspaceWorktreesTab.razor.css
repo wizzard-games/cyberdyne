@@ -13,7 +13,6 @@
     display:flex; align-items:center; gap:10px; flex:none; padding:0 var(--gap);
     min-height:62px; border-bottom:1px solid var(--line); margin-bottom:20px;
 }
-.worktree-board h1 { font-size:16px; letter-spacing:-.02em; }
 .worktree-board .count { background:var(--hover); padding:2px 7px; border-radius:5px; }
 .worktree-board .find { margin-left:auto; width:min(340px,45%); }
 .worktree-board .refresh,.worktree-board .copy,.worktree-board .diff-action {

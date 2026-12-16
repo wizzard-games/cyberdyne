@@ -3,7 +3,7 @@
     --gold: var(--state-review-text);
     --purple: var(--pr-merged);
     padding: 0 clamp(18px, 3vw, 54px) 48px;
-    min-height: 100dvh;
+    min-height: calc(100dvh - var(--top-height));
     background: var(--bg);
     overflow-wrap: anywhere;
 }
@@ -27,8 +27,6 @@ header { min-height: 62px; gap: 20px; border-bottom: 1px solid var(--line); font
 nav { margin-right: auto; gap: 18px }
 nav a { padding: 19px 0; color: var(--sub); border-bottom: 2px solid transparent }
 nav a[aria-current] { color: var(--ink); border-color: var(--accent); font-weight: 650 }
-.overview ::deep .action { display: inline-flex; background: var(--accent); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-weight: 650; font-size: 13px }
-.overview ::deep .action:hover { color: var(--bg); background: var(--accent-hover) }
 .intro { justify-content: space-between; gap: 16px; margin: 26px 0 22px }
 .intro p { margin-top: 8px; color: var(--sub) }
 .outline { gap: 9px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font-size: 12px }
@@ -67,9 +65,8 @@ details button, details a { color: var(--cyan) }
 }
 @media(max-width: 600px) {
     header, nav { gap: 10px }
-    .setup, .intro .outline, .compact time, .entry i { display: none }
+    .intro .outline, .compact time, .entry i { display: none }
     .overview ::deep section { padding: 16px 12px }
-    .overview ::deep .action { padding: 8px }
     .entry { gap: 6px }
     .entry b, .entry .branch { white-space: normal }
 }

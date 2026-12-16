@@ -5,8 +5,8 @@
     var isSignOffMode = TaskSignOffRules.IsSignOffMode(SelectedTask);
 }
 
-<details class="create-task-details" open="@ShowCreateTask">
-    <summary>+ New Task</summary>
+@if (ShowCreateTask)
+{
     <form class="create-task-panel" method="post" action="@WorkspaceUiFormatting.TaskCreateAction(WorkspaceKey)" data-enhance="false">
         <AntiforgeryToken />
         <div class="panel-heading">
@@ -15,7 +15,7 @@
         </div>
         <label>
             Title
-            <input type="text" name="title" placeholder="e.g. Implement retry backoff for webhook delivery" required autocomplete="off" />
+            <input type="text" name="title" autofocus placeholder="e.g. Implement retry backoff for webhook delivery" required autocomplete="off" />
         </label>
         <label>
             Description &amp; Acceptance Criteria
@@ -45,7 +45,7 @@
             <a class="ghost-button" href="@WorkspaceUiFormatting.TabUrl(WorkspaceKey, "tasks")">Cancel</a>
         </div>
     </form>
-</details>
+}
 
 <div class="tasks-toolbar">
     <div class="filter-pills" role="navigation" aria-label="Filter tasks by state">
@@ -77,14 +77,11 @@
         else
         {
             <div class="data-table-scroll">
-                <table class="data-table">
+                <table class="data-table task-table">
                     <thead>
                         <tr>
                             <th>State</th>
                             <th>Task</th>
-                            <th>Pri</th>
-                            <th>Agent</th>
-                            <th>Lease</th>
                             <th>Updated</th>
                         </tr>
                     </thead>
@@ -92,14 +89,31 @@
                         @foreach (var task in FilteredTasks)
                         {
                             var isSelected = SelectedTask?.TaskId == task.TaskId;
-                            <tr class="@(isSelected ? "selected" : "")">
+                            <tr @key="task.TaskId" class="@(isSelected ? "selected" : "")">
                                 <td class="col-nowrap">
                                     <span class="state-pill state-@task.State">@TaskSignOffRules.FormatState(task.State)</span>
                                 </td>
                                 <td>
-                                    <a class="table-row-link" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, task.TaskId, SelectedTaskState)">@task.Title</a>
+                                    <a class="table-row-link" aria-current="@(isSelected ? "true" : null)" href="@WorkspaceUiFormatting.TaskDetailUrl(WorkspaceKey, task.TaskId, SelectedTaskState)">@task.Title</a>
                                     <div class="table-row-sub">
                                         <code>@task.TaskId</code>
+                                        <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(task.Priority)">P@(task.Priority)</span>
+                                        @if (task.ClaimedBy is { } claimer)
+                                        {
+                                            <AgentIcon Agent="@claimer" Action="Claimed by" />
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(task.RequiredAgentKey))
+                                        {
+                                            <span class="badge agent" title="Required agent key">@task.RequiredAgentKey</span>
+                                        }
+                                        @if (task.HasExpiredLease)
+                                        {
+                                            <span class="status-pill danger">Expired</span>
+                                        }
+                                        else if (task.HasActiveLease && task.Lease is not null)
+                                        {
+                                            <span class="status-pill ok" title="@task.Lease.Holder">@WorkspaceUiFormatting.ShortActor(task.Lease.Holder)</span>
+                                        }
                                         @foreach (var target in Sidecars?.Targets(task) ?? [])
                                         {
                                             <span class="state-pill state-@target.Tone" title="@target.Conversation">@target.Harness · @target.ShortId · @(target.Event == null ? target.Status : target.Delivery)</span>
@@ -126,38 +140,7 @@
                                         }
                                     </div>
                                 </td>
-                                <td class="col-nowrap">
-                                    <span class="priority-chip @WorkspaceUiFormatting.PriorityClass(task.Priority)">P@(task.Priority)</span>
-                                </td>
-                                <td class="col-nowrap">
-                                    @if (task.ClaimedBy is { } claimer)
-                                    {
-                                        <AgentIcon Agent="@claimer" Action="Claimed by" />
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(task.RequiredAgentKey))
-                                    {
-                                        <span class="badge agent" title="Required agent key">@task.RequiredAgentKey</span>
-                                    }
-                                    @if (task.ClaimedBy is null && string.IsNullOrWhiteSpace(task.RequiredAgentKey))
-                                    {
-                                        <span class="muted">-</span>
-                                    }
-                                </td>
-                                <td class="col-nowrap">
-                                    @if (task.HasExpiredLease)
-                                    {
-                                        <span class="status-pill danger">Expired</span>
-                                    }
-                                    else if (task.HasActiveLease && task.Lease is not null)
-                                    {
-                                        <span class="status-pill ok" title="@task.Lease.Holder">@WorkspaceUiFormatting.ShortActor(task.Lease.Holder)</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="muted">Unclaimed</span>
-                                    }
-                                </td>
-                                <td class="col-mono">@WorkspaceUiFormatting.ShortDate(task.UpdatedAt)</td>
+                                <td class="col-mono"><time title="@task.UpdatedAt.ToLocalTime()">@Cyberdyne.Components.Pages.Home.Age(task.UpdatedAt)</time></td>
                             </tr>
                         }
                     </tbody>
@@ -168,7 +151,7 @@
 
     @if (SelectedTask is not null)
     {
-        <TaskInspector Targets="@(Sidecars?.Targets(SelectedTask) ?? [])" WorkspaceKey="@WorkspaceKey" Task="@SelectedTask" />
+        <TaskInspector @key="SelectedTask.TaskId" Targets="@(Sidecars?.Targets(SelectedTask) ?? [])" WorkspaceKey="@WorkspaceKey" Task="@SelectedTask" />
     }
     else
     {

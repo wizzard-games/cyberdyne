@@ -359,6 +359,26 @@ public sealed class WebEndpointsTests : IClassFixture<CyberdyneWebApplicationFac
     }
 
     [Fact]
+    public async Task Tasks_RenderSafeMarkdownAndKeepAuditCollapsed()
+    {
+        var store = _factory.Services.GetRequiredService<WorkspaceStore>();
+        var tasks = _factory.Services.GetRequiredService<TaskLeaseStore>();
+        var workspace = await store.CreateWorkspaceAsync("Inspect Task", "inspect-task", rootPath: null);
+        var task = await tasks.CreateTaskAsync(workspace.Key, "Inspect a task",
+            "## Acceptance\n\n- **Check** `output`\n\n<script>unsafe()</script>\n\n[bad](javascript:unsafe)");
+
+        using var client = _factory.CreateClient();
+        var html = await client.GetStringAsync($"/workspaces/inspect-task?tab=tasks&taskId={task.TaskId}");
+
+        Assert.Contains("<strong>Check</strong> <code>output</code>", html);
+        Assert.DoesNotContain("<script>unsafe()", html);
+        Assert.DoesNotContain("href=\"javascript:unsafe", html);
+        Assert.Matches(@"<details class=""inspector-fold"">\s*<summary>Audit timeline", html);
+        Assert.Contains("popovertarget=\"task-menu\"", html);
+        Assert.Contains("src=\"/signal.svg\"", html);
+    }
+
+    [Fact]
     public async Task PostCreateTask_RecordsTheUiAsTheActor()
     {
         var store = _factory.Services.GetRequiredService<WorkspaceStore>();
@@ -370,7 +390,11 @@ public sealed class WebEndpointsTests : IClassFixture<CyberdyneWebApplicationFac
             HandleCookies = true
         });
 
-        using var pageResponse = await client.GetAsync("/workspaces/create-task-actor?tab=tasks");
+        var board = await client.GetStringAsync("/workspaces/create-task-actor?tab=tasks");
+        Assert.Contains("tab=tasks&amp;newTask=1", board);
+        Assert.Contains("tab=ideas#capture-idea", board);
+        Assert.DoesNotContain("Tasks views", board);
+        using var pageResponse = await client.GetAsync("/workspaces/create-task-actor?tab=tasks&newTask=1");
         pageResponse.EnsureSuccessStatusCode();
         var token = ExtractAntiforgeryToken(await pageResponse.Content.ReadAsStringAsync());
 

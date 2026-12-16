@@ -9,8 +9,6 @@
             <a href="@Tab("overview")" aria-current="@(!_activity ? "page" : null)">Overview</a>
             <a href="@(Tab("overview") + "&view=activity")" aria-current="@(_activity ? "page" : null)">Activity</a>
         </nav>
-        <a class="setup" href="@Tab("setup")">MCP setup ↗</a>
-        <a class="action" href="@(Tab("tasks") + "&newTask=1")">＋ New Task</a>
     </header>
     @if (_activity)
     {
