@@ -54,6 +54,7 @@ public static class WorkspaceHttpEndpoints
         workspacePostGroup.MapPost("/knowledge/strict", SetStrictValidationAsync);
 
         app.MapGet("/workspaces/{workspaceKey}/tasks/{taskId}/attachments/{attachmentId}", GetTaskAttachmentAsync);
+        app.MapGet("/workspaces/{workspaceKey}/pages/{**path}", WorkspacePages.GetAsync);
         app.MapGet(TaskWaitPath, WaitForTaskAsync);
         app.MapGet(WorkspaceEventsWaitPath, WaitForWorkspaceEventsAsync);
         app.MapGet(WorkspaceEventsStreamPath, StreamWorkspaceEventsAsync);
