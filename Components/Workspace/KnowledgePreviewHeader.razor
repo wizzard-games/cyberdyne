@@ -1,0 +1,71 @@
+@using Cyberdyne.Markdown
+
+@{
+    var fields = FrontMatter.Parse(Markdown, out _);
+    var type = fields.GetScalar("type") ?? fields.GetScalar("kind");
+    var idea = string.Equals(type, "idea", StringComparison.OrdinalIgnoreCase);
+    var view = string.Equals(type, "view", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(fields.GetScalar("cyberdyne_view"), "sqlite", StringComparison.OrdinalIgnoreCase);
+}
+@if (IsWorkspaceIndex || idea || view)
+{
+    <header aria-label="Cyberdyne properties">
+        @if (idea || view)
+        {
+            <div class="badges">
+                <span>@(idea ? "Idea" : "View")</span>
+                @if (view)
+                {
+                    <span>SQLite</span>
+                }
+                @if (fields.GetScalar("status") is { Length: > 0 } status)
+                {
+                    <span>@status</span>
+                }
+                @if (idea && fields.GetScalar("stage") is { Length: > 0 } stage)
+                {
+                    <span>Stage: @stage</span>
+                }
+            </div>
+        }
+        @if (view)
+        {
+            var settings = new (string Label, string? Value)[]
+            {
+                ("Resource", fields.GetScalar("cyberdyne_resource")),
+                ("Query", fields.GetScalar("cyberdyne_query")),
+                ("Row template", fields.GetScalar("cyberdyne_row") ?? fields.GetScalar("cyberdyne_row_template"))
+            };
+            @if (settings.Any(item => !string.IsNullOrWhiteSpace(item.Value)))
+            {
+                <details>
+                    <summary>View settings</summary>
+                    <dl>
+                        @foreach (var item in settings.Where(item => !string.IsNullOrWhiteSpace(item.Value)))
+                        {
+                            <dt>@item.Label</dt>
+                            <dd>@item.Value</dd>
+                        }
+                    </dl>
+                </details>
+            }
+        }
+        @if (IsWorkspaceIndex)
+        {
+            <aside>
+                <strong>Workspace index</strong>
+                Cyberdyne sends this file’s instructions to agents when a new session starts.
+                <details>
+                    <summary>How to write instructions</summary>
+                    Use <code>instructions: |</code> in the frontmatter and indent the text below it.
+                    Cyberdyne ignores YAML lists.
+                </details>
+            </aside>
+        }
+    </header>
+}
+
+@code {
+    [Parameter] public bool IsWorkspaceIndex { get; set; }
+    [Parameter, EditorRequired] public string Markdown { get; set; } = "";
+}

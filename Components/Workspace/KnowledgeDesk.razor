@@ -70,7 +70,10 @@
                     }
                     @if (file.Mode!="Edit")
                     {
-                        <article class="paper markdown-body">@((MarkupString)Render(file))</article>
+                        <div class="paper markdown-body">
+                            <KnowledgePreviewHeader IsWorkspaceIndex="@IsWorkspaceIndex(location)" Markdown="@file.Text" />
+                            <article>@((MarkupString)Render(file))</article>
+                        </div>
                     }
                 </div>
             }
@@ -194,6 +197,11 @@
             id=>WorkspaceUiFormatting.DocumentUrlFor(Session.Workspace.Key,id));
     protected override async Task OnAfterRenderAsync(bool firstRender) =>
         await JS.InvokeVoidAsync("workspaceUI.syncOutline");
+
+    private bool IsWorkspaceIndex(string? location) =>
+        location is not null && location.Equals(
+            Cyberdyne.Workspaces.WorkspaceOnboardingProfile.ProfilePath(Session.Workspace),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private string? Location(KnowledgeDocumentDetail detail)
     {

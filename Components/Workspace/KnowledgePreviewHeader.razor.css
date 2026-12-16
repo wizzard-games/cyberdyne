@@ -1,0 +1,66 @@
+header {
+    margin-bottom: 18px;
+    color: var(--sub);
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.badges span {
+    padding: 2px 9px;
+    background: var(--control);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    text-transform: capitalize;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.badges span:first-child {
+    color: var(--cyan);
+}
+
+aside {
+    border-left: 2px solid var(--cyan);
+    padding: 4px 12px;
+}
+
+strong {
+    margin-right: 6px;
+}
+
+summary {
+    width: fit-content;
+    margin-top: 4px;
+    color: var(--link);
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+summary:hover, summary:focus-visible {
+    background: var(--hover);
+}
+
+dl {
+    margin: 8px 0;
+    padding: 10px 14px;
+    background: var(--control);
+    border-radius: 6px;
+}
+
+dd {
+    margin: 0;
+    color: var(--ink);
+    font: 12px/1.6 var(--mono);
+    white-space: pre-wrap;
+}
+
+dd + dt {
+    margin-top: 8px;
+}
