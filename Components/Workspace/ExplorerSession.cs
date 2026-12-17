@@ -21,11 +21,29 @@ public sealed class EditorFile(KnowledgeDocumentContentView view)
     }
 }
 
-public sealed class ExplorerSession(WorkspaceRecord workspace)
+/// <param name="workspace">The workspace whose documents the editor shows.</param>
+/// <param name="files">True for the Files editor, false for the Knowledge editor. See <see cref="DocumentEditors"/>.</param>
+public sealed class ExplorerSession(WorkspaceRecord workspace, bool files = false)
 {
+    private KnowledgeIndexSummary? index;
+    private IReadOnlySet<string> wikiLibraries = new HashSet<string>();
+
     public WorkspaceRecord Workspace { get; } = workspace;
-    public KnowledgeIndexSummary? Index { get; set; }
-    public IReadOnlyList<KnowledgeDocumentSummary> Documents => Index?.Documents ?? [];
+    public bool IsFiles { get; } = files;
+    public string Tab => IsFiles ? "files" : "documents";
+    public KnowledgeIndexSummary? Index
+    {
+        get => index;
+        set
+        {
+            index = value;
+            wikiLibraries = DocumentEditors.WikiLibraries(AllDocuments);
+            Documents = AllDocuments.Where(d => Owns(d.RootKey, d.RelativePath)).ToArray();
+        }
+    }
+    /// <summary>The documents of both editors, to resolve links that cross between them.</summary>
+    public IReadOnlyList<KnowledgeDocumentSummary> AllDocuments => index?.Documents ?? [];
+    public IReadOnlyList<KnowledgeDocumentSummary> Documents { get; private set; } = [];
     public HashSet<string> Expanded { get; } = new(StringComparer.OrdinalIgnoreCase);
     public string Search { get; set; } = "";
     public string Kind { get; set; } = "";
@@ -37,6 +55,13 @@ public sealed class ExplorerSession(WorkspaceRecord workspace)
     public Dictionary<string, EditorFile> Files { get; } = [];
     public IEnumerable<string> Tabs => Preview is null ? Pins : Pins.Append(Preview);
     public bool Dirty => Files.Values.Any(f => f.Dirty);
+
+    public bool Owns(string rootKey, string relativePath) =>
+        DocumentEditors.IsKnowledge(rootKey, relativePath, wikiLibraries) != IsFiles;
+
+    /// <summary>The folder that this editor shows as the root of a library: <c>wiki/</c> in Knowledge, else none.</summary>
+    public string RootFolder(string rootKey) =>
+        !IsFiles && wikiLibraries.Contains(rootKey) ? DocumentEditors.WikiFolder : "";
 
     public static KnowledgeDocumentSummary? Landing(IEnumerable<KnowledgeDocumentSummary> documents, string folder)
     {

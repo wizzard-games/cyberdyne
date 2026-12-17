@@ -678,7 +678,7 @@ input{width:100%}
     .shell-side nav a svg{display:block}
 }
 
-.shell-side nav :is([data-page=Overview],[data-page=Tasks],[data-page=Worktrees],[data-page=Sidecars]){--nav-tone:var(--accent)}
+.shell-side nav :is([data-page=Overview],[data-page=Tasks],[data-page=Files],[data-page=Worktrees],[data-page=Sidecars]){--nav-tone:var(--accent)}
 .worktrees-shell .mail-main,.pages-shell .mail-main{height:100dvh;background:var(--bg)}
 .worktrees-shell,.overview{--pr-merged:#c4a1ff;--mint:#60d4ad;--gold:#efbc71}
 @media(max-width:760px){

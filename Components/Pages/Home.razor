@@ -17,11 +17,11 @@
 @inject ILogger<Home> Log
 @implements IDisposable
 
-<PageTitle>@(Sidecars ? "Sidecars" : Pages ? "Pages" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
+<PageTitle>@(Sidecars ? "Sidecars" : Pages ? "Pages" : Worktrees ? "Worktrees" : Diff ? "Diff" : Knowledge ? "Knowledge" : Files ? "Files" : Inbox ? "Inbox" : Ideas ? "Ideas" : Current?.Name ?? "Workspaces") · Cyberdyne</PageTitle>
 <NavigationLock ConfirmExternalNavigation="@Sessions.Values.Any(s => s.Dirty)" />
 @if (PortfolioData is not null)
 {
-<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Pages ? "pages-shell" : "") @(Diff ? "diff-shell" : "") @(Knowledge ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
+<div class="signal mail-shell @(Worktrees ? "worktrees-shell" : "") @(Pages ? "pages-shell" : "") @(Diff ? "diff-shell" : "") @(Editor ? "knowledge-shell" : "") @(Compact ? "compact" : "")">
     <aside class="shell-side">
         <button class="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" data-sidebar>
             <Glyph Name="left" Size="16" />
@@ -35,7 +35,7 @@
             <button class="settings-button" title="Settings" aria-label="Settings" data-dialog="settings"><Glyph Name="settings" /></button>
             <div popover id="workspace-menu">
                 <div class="bar"><span class="caps">Workspaces</span><small>Inbox</small></div>
-                @if (!Knowledge)
+                @if (!Editor)
                 {
                     <a href="/" aria-current="@(Current is null ? "page" : null)"><Glyph Name="all" />All workspaces<small>@All.Count</small></a>
                 }
@@ -59,6 +59,7 @@
             <a href="@InboxLink" title="Inbox" aria-label="Inbox" data-page="Inbox" aria-current="@(Inbox ? "page" : null)"><Glyph Name="Inbox" /><span>Inbox</span><small>@Scoped.Count</small></a>
             <a href="@WorkspaceLink("tasks")" title="Tasks" aria-label="Tasks" data-page="Tasks" aria-current="@(Tab == "tasks" ? "page" : null)"><Glyph Name="Review" /><span>Tasks</span></a>
             <a href="@KnowledgeLink" title="Knowledge" aria-label="Knowledge" data-page="Knowledge" aria-current="@(Knowledge ? "page" : null)"><Glyph Name="Knowledge" /><span>Knowledge</span></a>
+            <a href="@WorkspaceLink("files")" title="Files" aria-label="Files" data-page="Files" aria-current="@(Files ? "page" : null)"><Glyph Name="folder" /><span>Files</span></a>
             <a href="@WorkspaceLink("pages")" title="Pages" aria-label="Pages" data-page="Pages" aria-current="@(Pages ? "page" : null)"><Glyph Name="Pages" /><span>Pages</span></a>
             <a href="@IdeasLink" title="Ideas" aria-label="Ideas" data-page="Ideas" aria-current="@(Ideas ? "page" : null)"><Glyph Name="Idea" /><span>Ideas</span></a>
             <a href="@WorkspaceLink("worktrees")" title="Worktrees" aria-label="Worktrees" data-page="Worktrees" aria-current="@(Worktrees ? "page" : null)"><Glyph Name="branch" /><span>Worktrees</span></a>
@@ -66,7 +67,7 @@
             <a href="@WorkspaceLink("sidecars")" title="Sidecars" aria-label="Sidecars" data-page="Sidecars" aria-current="@(Sidecars ? "page" : null)"><Glyph Name="Sidecars" /><span>Sidecars</span></a>
         </nav>
         <button class="drawer-shade" aria-label="Dismiss sidebar" data-sidebar></button>
-        @if (Knowledge && Session is not null)
+        @if (Editor && Session is not null)
         {
             <ExplorerTree SearchBox="SearchBox" Session="Session" Open="GoFile" Create="ShowCreate" />
         }
@@ -112,7 +113,7 @@
     <div class="mail-main">
         <header class="bar top">
             <h1 class="page-name">@PageName</h1>
-            @if (Knowledge && ReturnUrl is not null)
+            @if (Editor && ReturnUrl is not null)
             {
                 <a class="return" href="@ReturnUrl"><Glyph Name="back" /> Return to task</a>
             }
@@ -189,7 +190,7 @@
         {
             <IdeasBoard Workspace="@Current" Search="@MailSearch" />
         }
-        else if (Knowledge && Session is not null)
+        else if (Editor && Session is not null)
         {
             <KnowledgeDesk @ref="Desk" @key="Session" Session="Session" Open="GoFile" Deleted="AfterDelete" Changed="StateHasChanged" />
         }
@@ -217,7 +218,7 @@
 }
 
 @code {
-    private RenderFragment SearchBox => @<label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Knowledge ? "Find files by name or path" : Ideas ? "Filter ideas" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>;
+    private RenderFragment SearchBox => @<label class="find"><Glyph Name="search" Size="16" /><input type="search" aria-label="Search" placeholder="@(Editor ? "Find files by name or path" : Ideas ? "Filter ideas" : "Search inbox")" @bind="Search" @bind:event="oninput" /><kbd>/</kbd></label>;
     private RenderFragment Tools => @<section class="tool-links">
         @if (Current is not null)
         {

@@ -67,6 +67,26 @@ public sealed class McpTests
     }
 
     [Fact]
+    public async Task PlanAndTodoResources_PreferTheCyberdyneFolderOverTheLibraryRoot()
+    {
+        using var temp = TestDataRoot.Create();
+        var sourceRoot = temp.CreateKnowledgeRoot();
+        Directory.CreateDirectory(Path.Combine(sourceRoot, ".cyberdyne"));
+        foreach (var name in new[] { "PLAN.md", "TODO.md" })
+        {
+            File.WriteAllText(Path.Combine(sourceRoot, name), "# Old");
+            File.WriteAllText(Path.Combine(sourceRoot, ".cyberdyne", name), $"# New {name}");
+        }
+
+        var store = temp.CreateStore();
+        await store.CreateWorkspaceAsync("Example Project", "example-project", sourceRoot);
+        var context = TestHttpContext.ContextFor("example-project");
+
+        Assert.Equal("# New PLAN.md", (await WorkspaceResources.Plan(store, context, CancellationToken.None)).Text);
+        Assert.Equal("# New TODO.md", (await WorkspaceResources.Todo(store, context, CancellationToken.None)).Text);
+    }
+
+    [Fact]
     public async Task WorkspaceIndex_AdvertisesPrunedCanonicalResources()
     {
         using var temp = TestDataRoot.Create();

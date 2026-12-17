@@ -23,7 +23,7 @@ public sealed class WorkspaceResources
     }
 
     [McpServerResource(UriTemplate = McpCatalog.Resources.WorkspacePlan, Name = "Workspace Plan", MimeType = "text/markdown")]
-    [Description("Returns the workspace PLAN.md dogfooding plan when present.")]
+    [Description("Returns the workspace plan, .cyberdyne/PLAN.md, when present.")]
     public static async Task<TextResourceContents> Plan(
         WorkspaceStore store,
         McpWorkspaceContext workspaceContext,
@@ -48,7 +48,7 @@ public sealed class WorkspaceResources
     }
 
     [McpServerResource(UriTemplate = McpCatalog.Resources.KnowledgeTodo, Name = "Workspace TODO", MimeType = "text/markdown")]
-    [Description("Returns the workspace TODO.md dogfooding resource when present.")]
+    [Description("Returns the workspace open work, .cyberdyne/TODO.md, when present.")]
     public static async Task<TextResourceContents> Todo(
         WorkspaceStore store,
         McpWorkspaceContext workspaceContext,
@@ -200,12 +200,16 @@ public sealed class WorkspaceResources
             return $"# {fallbackTitle}\n\nWorkspace was not found.";
         }
 
-        var path = WorkspaceKnowledgeRoots.ResolveDocumentPath(
-            workspace,
-            fileName.Equals("PLAN.md", StringComparison.OrdinalIgnoreCase)
-                ? workspace.Knowledge?.Plan
-                : workspace.Knowledge?.Todo,
-            fileName);
+        var reference = fileName.Equals("PLAN.md", StringComparison.OrdinalIgnoreCase)
+            ? workspace.Knowledge?.Plan
+            : workspace.Knowledge?.Todo;
+        var path = WorkspaceKnowledgeRoots.ResolveDocumentPath(workspace, reference, $".cyberdyne/{fileName}");
+        if (!File.Exists(path))
+        {
+            // A workspace from before the move to .cyberdyne/ keeps the file at the library root.
+            path = WorkspaceKnowledgeRoots.ResolveDocumentPath(workspace, reference, fileName);
+        }
+
         if (path is null)
         {
             return $"# {fallbackTitle}\n\nWorkspace knowledge root is not set.";

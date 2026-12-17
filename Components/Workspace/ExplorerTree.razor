@@ -5,7 +5,7 @@
 @{
     var docs = DocumentExplorerTree.FilterDocuments(Session.Documents,Session.Kind,Session.Search);
     var rows = DocumentExplorerTree.BuildRows(docs);
-    var single = Session.Index?.Roots.Count == 1;
+    var single = Session.Documents.Select(d=>d.RootKey).Distinct().Count() <= 1;
     var hidden = int.MaxValue;
 }
 <div class="studio explorer-pane">
@@ -30,7 +30,10 @@
             {
                 if (single && row.Depth==0 || row.Depth>hidden) continue;
                 hidden=int.MaxValue;
-                var depth=row.Depth-(single?1:0);
+                var library=row.Path.Split('/')[0];
+                var rootFolder=Session.RootFolder(library);
+                if ($"{row.Path}/"==$"{library}/{rootFolder}" && rootFolder.Length>0) continue;
+                var depth=row.Depth-(single?1:0)-(rootFolder.Length>0 && row.Depth>0?1:0);
                 @if (row.IsFolder)
                 {
                     var expanded=Session.Expanded.Contains(row.Path)||Session.Search.Length>0;

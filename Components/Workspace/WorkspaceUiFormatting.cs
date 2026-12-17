@@ -93,8 +93,9 @@ internal static class WorkspaceUiFormatting
     public static string DocumentUrl(string workspaceKey, string searchQuery, string selectedKind, string documentId) =>
         $"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab=documents&search={Uri.EscapeDataString(searchQuery)}&kind={Uri.EscapeDataString(selectedKind)}&docId={Uri.EscapeDataString(documentId)}";
 
-    public static string DocumentUrlFor(string workspaceKey, string documentId) =>
-        $"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab=documents&docId={Uri.EscapeDataString(documentId)}";
+    /// <summary>A link to a document. The page moves to the other editor if <paramref name="tab"/> does not own it.</summary>
+    public static string DocumentUrlFor(string workspaceKey, string documentId, string tab = "documents") =>
+        $"{TabUrl(workspaceKey, tab)}&docId={Uri.EscapeDataString(documentId)}";
 
     public static string TagsUrl(string workspaceKey, KnowledgeTagSort sort) =>
         $"/workspaces/{Uri.EscapeDataString(workspaceKey)}?tab=tags&tagSort={SortValue(sort)}";

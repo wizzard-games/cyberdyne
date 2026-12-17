@@ -20,6 +20,18 @@ cyberdyne init --path C:\path\to\your-repo --shared-lib work=C:\work\wiki
 
 Open the repo in Claude Code, Codex, or Antigravity — it connects to `http://localhost:9003/workspaces/<key>/mcp` and starts with `workspace_index`.
 
+### Where files go in a kb
+
+| Path | Holds | Editor in the web UI |
+|---|---|---|
+| `wiki/` | Knowledge docs | **Knowledge** |
+| All other paths | `index.md`, `PLAN.md`, `TODO.md`, `skills/<name>/SKILL.md`, `ideas/`, `views/` | **Files** |
+
+- The kb root is the folder that the library maps to in `workspace.json`. `cyberdyne init` maps the repo root, so `index.md`, `PLAN.md`, `TODO.md` and `skills/` go in `.cyberdyne/`.
+- A kb can also map to `.cyberdyne/` itself. Then those files go at the kb root, and `workspace.json` must name the `onboarding` path as `index.md`.
+- In a library with no `wiki/` folder, **Knowledge** shows every doc outside `.cyberdyne/`.
+- Links start at the kb root in both editors: `/wiki/dev-loop.md`.
+
 ### Give agents strict rules at session start
 
 Put short rules in the `instructions:` field of the kb's `.cyberdyne/index.md`. Cyberdyne sends them as the MCP server instructions, after its own bootstrap text. The harness can load them before any tool call, without a `CLAUDE.md`.
@@ -69,7 +81,7 @@ This needs Node.js, because Claude Desktop reaches Cyberdyne through the [`mcp-r
 Put `.html` files in `.cyberdyne/pages/` under the workspace root. Cyberdyne serves them at `/workspaces/<key>/pages/`, and a change shows on the next refresh. `index.html` is the page for a folder.
 
 - **In the UI:** **Pages** in the sidebar lists the files and shows a page in a frame.
-- **From a Knowledge doc:** link to the file by its relative path, such as `[Report](../pages/report.html)` from `.cyberdyne/kb/PLAN.md`.
+- **From a Knowledge doc:** link to the file by its relative path, such as `[Report](pages/report.html)` from `.cyberdyne/PLAN.md`.
 - **Assets:** a page can link to CSS and image files in the same folder tree. The Claude Desktop browser pane blocks those links, so put CSS and images inline for a page you open there. Put scripts and data inline in the HTML: Cyberdyne refuses `.js` and `.json` files, because any website could read them from localhost.
 - **Sandbox:** inline script runs, but it cannot read the Cyberdyne UI, call MCP, or load anything from another workspace or the internet. Cookies, `localStorage` and form posts do not work.
 

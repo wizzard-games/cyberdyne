@@ -162,6 +162,7 @@ public sealed record WorkspaceOnboardingProfile(
         builder.AppendLine("---");
         builder.AppendLine();
         builder.AppendLine("Use this workspace profile as the short onboarding layer for agents.");
+        builder.AppendLine("Keep `PLAN.md`, `TODO.md` and `skills/<name>/SKILL.md` in `.cyberdyne/`. Keep Knowledge docs in `wiki/`.");
         builder.AppendLine("Use OKF concept ids as mounted virtual paths without `.md`, such as `wiki/dev-loop`.");
         builder.AppendLine("Use bundle-absolute OKF links like `[Dev Loop](/wiki/dev-loop.md)` when linking inside a mounted library.");
         builder.AppendLine("Edit Markdown docs directly on your git/worktree branch and validate with `knowledge_validate`.");
