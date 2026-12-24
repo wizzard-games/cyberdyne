@@ -41,16 +41,16 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Markdig" Version="1.6.0" />
-    <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
+    <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
-    <PackageReference Include="ModelContextProtocol.Extensions.Tasks" Version="2.4.1" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Tasks" Version="2.5.0" />
     <!-- Microsoft.Data.Sqlite 10.0.8 pulls SQLitePCLRaw 2.1.11, whose bundled SQLite has CVE-2025-6965
          (GHSA-2m69-gcr7-jv3q, fixed after 2.1.11). Drop this pin once Microsoft.Data.Sqlite brings 2.1.12+. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
-    <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.4.1" />
-    <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.4.1" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.5.0" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.5.0" />
     <PackageReference Include="RulesEngine" Version="6.0.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
