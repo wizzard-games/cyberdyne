@@ -100,6 +100,71 @@ public sealed partial class TaskLeaseStore
     }
 
     /// <summary>
+    /// Reads up to <paramref name="maxEvents"/> events that match <paramref name="filter"/> after
+    /// <paramref name="afterCursor"/>. The returned cursor never passes a matching event that was left out,
+    /// so a read from it continues without a gap.
+    /// </summary>
+    public async Task<(IReadOnlyList<WorkspaceEvent> Events, long Cursor, bool HasMore)> ReadMatchingEventsAsync(
+        string workspaceKey,
+        WorkspaceEventFilter filter,
+        long afterCursor,
+        int maxEvents,
+        CancellationToken cancellationToken = default)
+    {
+        var matched = new List<WorkspaceEvent>();
+        var cursor = afterCursor;
+        while (true)
+        {
+            var page = await ListEventsAfterAsync(workspaceKey, cursor, MaxEventBatchSize, cancellationToken);
+            foreach (var ev in page)
+            {
+                if (filter.Matches(ev))
+                {
+                    if (matched.Count >= maxEvents)
+                    {
+                        return (matched, cursor, HasMore: true);
+                    }
+
+                    matched.Add(ev);
+                }
+
+                cursor = ev.Cursor;
+            }
+
+            if (page.Count < MaxEventBatchSize)
+            {
+                return (matched, cursor, HasMore: false);
+            }
+        }
+    }
+
+    /// <summary>Returns the cursor of the last event recorded before <paramref name="time"/>, or 0 when there is none.</summary>
+    public async Task<long> GetEventCursorBeforeAsync(
+        string workspaceKey,
+        DateTimeOffset time,
+        CancellationToken cancellationToken = default)
+    {
+        TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
+
+        await using var connection = await TryOpenForReadAsync(workspaceKey, cancellationToken);
+        if (connection is null)
+        {
+            return 0;
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            select coalesce(max(event_id), 0)
+            from agent_task_events
+            where workspace_key = $workspace_key and created_at < $time;
+            """;
+        command.Parameters.AddWithValue("$workspace_key", workspaceKey);
+        command.Parameters.AddWithValue("$time", time.ToUniversalTime().ToString("O"));
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+    }
+
+    /// <summary>
     /// Waits until at least one workspace event matching <paramref name="filter"/> occurs after
     /// <paramref name="afterCursor"/>, or until <paramref name="timeout"/> elapses.
     /// When <paramref name="afterCursor"/> is null, waiting begins from the current latest cursor.
@@ -131,33 +196,8 @@ public sealed partial class TaskLeaseStore
 
         while (true)
         {
-            var matched = new List<WorkspaceEvent>();
-            while (matched.Count < clampedMax)
-            {
-                var raw = await ListEventsAfterAsync(workspaceKey, cursor, clampedMax, cancellationToken);
-                if (raw.Count == 0)
-                {
-                    break;
-                }
-
-                cursor = raw[^1].Cursor;
-                foreach (var ev in raw)
-                {
-                    if (effectiveFilter.Matches(ev))
-                    {
-                        matched.Add(ev);
-                        if (matched.Count >= clampedMax)
-                        {
-                            break;
-                        }
-                    }
-                }
-
-                if (raw.Count < clampedMax)
-                {
-                    break;
-                }
-            }
+            (var matched, cursor, _) = await ReadMatchingEventsAsync(
+                workspaceKey, effectiveFilter, cursor, clampedMax, cancellationToken);
 
             if (matched.Count > 0)
             {

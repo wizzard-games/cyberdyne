@@ -48,6 +48,17 @@ instructions: |
 - Keep it short. Claude Code cuts server instructions after 4,096 characters, and Knowledge validation warns before that text is lost.
 - A change reaches new sessions. Instructions are guidance: use `rules.json` for a gate that must hold.
 
+### Wake a Claude Code session with MCP Events
+
+Cyberdyne serves Task events over the MCP [Events extension](https://modelcontextprotocol.io/extensions/events/overview) (beta), so an idle session can start working when a Task is created, reviewed or answered. Claude Code v2.1.345 or later supports it as an opt-in beta, in a local terminal session:
+
+```powershell
+$env:CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS = "1"
+claude
+```
+
+Then ask, for example: `Subscribe to task.created from cyberdyne`. The event types are `task.created`, `task.completed`, `task.review.submitted`, `task.review.accepted`, `task.review.rejected`, `task.ask.created`, `task.ask.answered` and `task.ask.withdrawn`. Each takes the optional filters `taskId`, `agentKey` and `excludeActor`.
+
 ### Wake a Codex Desktop thread
 
 Run `cyberdyne codex bind <taskId>` in the target Codex conversation **before** submitting review or asking for input. The command reads `CODEX_THREAD_ID` and the nearest `.mcp.json`. From another shell, pass the Desktop thread UUID explicitly.

@@ -69,6 +69,26 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
     }
 
     [Fact]
+    public async Task WaitForEvents_FullBatch_DoesNotSkipTheMatchesItLeftOut()
+    {
+        using var temp = TestDataRoot.Create();
+        var tasks = temp.CreateTaskLeaseStore();
+        var filter = new WorkspaceEventFilter([WorkspaceEventTypes.TaskCreated]);
+
+        // Events: created A, claimed A, created B, created C. With a limit of 2, C must come in the next batch.
+        var a = await tasks.CreateTaskAsync("cyberdyne", "A", "Desc");
+        await tasks.ClaimTaskAsync(new ClaimTaskRequest("cyberdyne", a.TaskId, "agent"));
+        await tasks.CreateTaskAsync("cyberdyne", "B", "Desc");
+        await tasks.CreateTaskAsync("cyberdyne", "C", "Desc");
+
+        var first = await tasks.WaitForEventsAsync("cyberdyne", filter, afterCursor: 0, timeout: Long, maxEvents: 2);
+        var second = await tasks.WaitForEventsAsync("cyberdyne", filter, first.Cursor, timeout: Long, maxEvents: 2);
+
+        Assert.Equal(["A", "B"], first.Events.Select(ev => ev.TaskTitle));
+        Assert.Equal(["C"], second.Events.Select(ev => ev.TaskTitle));
+    }
+
+    [Fact]
     public async Task WaitForEvents_WakesImmediatelyOnMatchingTaskCreated_AndReturnsCursor()
     {
         using var temp = TestDataRoot.Create();

@@ -160,6 +160,7 @@ static async Task RunWebAsync(
         .WithSkills(WorkspaceSkillsService.ConfigureSkills)
         .WithSubscriptionsListenHandler(ResourceSubscriptionHandler.HandleListenAsync)
         .WithTaskWait()
+        .WithTaskEvents()
         .AddCyberdyneMcpTools()
         .WithResources<WorkspaceResources>();
 
