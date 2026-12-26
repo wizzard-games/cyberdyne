@@ -73,7 +73,7 @@ public sealed partial class CodexSidecar(CyberdyneStorageOptions storage, TaskLe
     private static Dictionary<string, CodexBinding> Read(string directory) =>
         File.Exists(MapPath(directory))
             ? JsonSerializer.Deserialize<Dictionary<string, CodexBinding>>(
-                File.ReadAllText(MapPath(directory)), CyberdyneJson.Compact)
+                SidecarWatcher.ReadText(MapPath(directory)), CyberdyneJson.Compact)
                 ?? throw new InvalidDataException("Invalid Codex bindings.")
             : [];
 

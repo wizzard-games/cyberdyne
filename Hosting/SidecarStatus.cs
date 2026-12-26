@@ -53,7 +53,7 @@ public sealed partial class CodexSidecar
     private static long? CursorAt(string directory)
     {
         var path = Path.Combine(directory, "cursor.txt");
-        return File.Exists(path) && long.TryParse(File.ReadAllText(path), out var cursor) ? cursor : null;
+        return File.Exists(path) && long.TryParse(SidecarWatcher.ReadText(path), out var cursor) ? cursor : null;
     }
 
     public SidecarStatus Inspect(string workspace)

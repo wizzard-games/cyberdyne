@@ -270,4 +270,34 @@ public sealed class CodexSidecarTests : IDisposable
         await Sidecar().DeliverAsync(Workspace, await _tasks.ListEventsAfterAsync(Workspace, 0), default);
         Assert.Single(_sent);
     }
+
+    [Fact]
+    public async Task Save_WaitsForAReaderThatHasTheFileOpen()
+    {
+        var path = Path.Combine(_temp.Root, "state.json");
+        SidecarWatcher.Save(path, "old");
+        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var save = Task.Run(() => SidecarWatcher.Save(path, "new"));
+        await Task.Delay(50);
+        await reader.DisposeAsync();
+        await save;
+        Assert.Equal("new", SidecarWatcher.ReadText(path));
+    }
+
+    [Fact]
+    public async Task ReadText_NeverFailsWhileTheFileIsReplaced()
+    {
+        var path = Path.Combine(_temp.Root, "state.json");
+        SidecarWatcher.Save(path, "value");
+        var writer = Task.Run(() =>
+        {
+            for (var i = 0; i < 300; i++) SidecarWatcher.Save(path, "value");
+        });
+        while (!writer.IsCompleted)
+        {
+            Assert.Equal("value", SidecarWatcher.ReadText(path));
+            await Task.Delay(1);
+        }
+        await writer;
+    }
 }

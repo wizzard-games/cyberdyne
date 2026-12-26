@@ -535,7 +535,7 @@ public static partial class AntigravitySidecarCommand
 
         try
         {
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), CyberdyneJson.Compact)
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(SidecarWatcher.ReadText(path), CyberdyneJson.Compact)
                 ?? new Dictionary<string, string>(StringComparer.Ordinal);
         }
         catch (JsonException)
