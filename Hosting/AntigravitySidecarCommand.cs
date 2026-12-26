@@ -474,7 +474,8 @@ public static partial class AntigravitySidecarCommand
     }
 
     public static IReadOnlyList<string> BuildSendMessageArgs(string conversationId, string prompt) =>
-        ["send-message", conversationId, "--as-user", "--", prompt];
+        // agentapi stops reading flags at the first positional, so --as-user must come before the conversation id.
+        ["send-message", "--as-user", conversationId, prompt];
 
     public static string? TryExtractConversationId(string? stdout)
     {
@@ -517,8 +518,18 @@ public static partial class AntigravitySidecarCommand
         return match.Success ? match.Value : null;
     }
 
-    private static Task<AgentApiResult> InvokeAgentApiAsync(IReadOnlyList<string> args, CancellationToken ct) =>
-        SidecarWatcher.RunProcessAsync("agentapi", args, ct);
+    private static Task<AgentApiResult> InvokeAgentApiAsync(IReadOnlyList<string> args, CancellationToken ct)
+    {
+        var (executable, commandArgs) = ResolveAgentApi(Environment.GetEnvironmentVariable("ANTIGRAVITY_AGENTAPI_EXE"), args);
+        return SidecarWatcher.RunProcessAsync(executable, commandArgs, ct);
+    }
+
+    /// <summary>
+    /// Antigravity sets <c>ANTIGRAVITY_AGENTAPI_EXE</c> to a binary that takes <c>agentapi</c> as its first argument.
+    /// On Windows the PATH entry is <c>agentapi.bat</c>, which <see cref="System.Diagnostics.Process"/> cannot start by its bare name.
+    /// </summary>
+    public static (string Executable, IReadOnlyList<string> Args) ResolveAgentApi(string? agentApiExe, IReadOnlyList<string> args) =>
+        string.IsNullOrWhiteSpace(agentApiExe) ? ("agentapi", args) : (agentApiExe, ["agentapi", .. args]);
 
     internal static string DefaultAntigravityConfigDir() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "config");
