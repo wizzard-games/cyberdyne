@@ -310,10 +310,21 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
             approvedEvent, config, mapPath, dryRun: false, runner, new StringWriter(), new StringWriter());
 
         Assert.Equal(2, invocations.Count);
-        Assert.Equal("send-message", invocations[1][0]);
-        Assert.Equal("11111111-2222-3333-4444-555555555555", invocations[1][1]);
-        Assert.Equal("--as-user", invocations[1][2]);
+        Assert.Equal(["send-message", "--as-user", "11111111-2222-3333-4444-555555555555"], invocations[1].Take(3));
+        Assert.Equal(4, invocations[1].Count);
         Assert.Contains("task.review.accepted", invocations[1][^1]);
+    }
+
+    [Fact]
+    public void AntigravityResolveAgentApi_PrefersTheExecutableAntigravityProvides()
+    {
+        var provided = AntigravitySidecarCommand.ResolveAgentApi(@"C:\agy\language_server.exe", ["send-message"]);
+        Assert.Equal(@"C:\agy\language_server.exe", provided.Executable);
+        Assert.Equal(["agentapi", "send-message"], provided.Args);
+
+        var fallback = AntigravitySidecarCommand.ResolveAgentApi(null, ["send-message"]);
+        Assert.Equal("agentapi", fallback.Executable);
+        Assert.Equal(["send-message"], fallback.Args);
     }
 
     [Fact]
