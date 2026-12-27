@@ -114,7 +114,7 @@ public sealed class CodexSidecarTests : IDisposable
         Assert.Equal(Workspace, watcher.Name);
         Assert.Equal(42, watcher.Cursor);
         Assert.NotNull(watcher.Modified);
-        Assert.Equal(2, watcher.Rules);
+        Assert.Equal(1, watcher.Rules);
         Assert.Equal("conv_123", watcher.Bindings["example"]);
         Assert.False(Directory.Exists(sidecar.Root));
         Assert.Empty(Directory.GetFiles(sidecar.ExternalRoot, "*.lock", SearchOption.AllDirectories));

@@ -271,7 +271,7 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
     }
 
     [Fact]
-    public async Task AntigravityDispatch_CreatesAndWakesBoundConversations()
+    public async Task AntigravityDispatch_WakesBoundConversations_AndOpensNoneByDefault()
     {
         using var temp = TestDataRoot.Create();
         var mapPath = Path.Combine(temp.Root, "task-conversations.json");
@@ -296,10 +296,6 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
         await AntigravitySidecarCommand.DispatchEventAsync(
             createdEvent, config, mapPath, dryRun: false, runner, new StringWriter(), new StringWriter());
 
-        Assert.Single(invocations);
-        Assert.Equal("new-conversation", invocations[0][0]);
-        Assert.Contains("t-42", invocations[0][^1]);
-
         var approvedEvent = new WorkspaceEvent(
             2, WorkspaceEventTypes.TaskReviewAccepted, "cyberdyne", "cyberdyne://tasks/t-42",
             "t-42", "Implement watcher", TaskLeaseStates.Approved, null, "ui-reviewer", null,
@@ -308,8 +304,21 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
 
         await AntigravitySidecarCommand.DispatchEventAsync(
             approvedEvent, config, mapPath, dryRun: false, runner, new StringWriter(), new StringWriter());
+        Assert.Empty(invocations);
+
+        // A user can still add a rule that opens a conversation, which then gets the later events.
+        var optIn = config with
+        {
+            Rules = [new AntigravityWatcherRule([WorkspaceEventTypes.TaskCreated], AntigravityWatcherActions.NewConversation, "Start {{taskId}}"), .. config.Rules]
+        };
+        await AntigravitySidecarCommand.DispatchEventAsync(
+            createdEvent, optIn, mapPath, dryRun: false, runner, new StringWriter(), new StringWriter());
+        await AntigravitySidecarCommand.DispatchEventAsync(
+            approvedEvent, optIn, mapPath, dryRun: false, runner, new StringWriter(), new StringWriter());
 
         Assert.Equal(2, invocations.Count);
+        Assert.Equal("new-conversation", invocations[0][0]);
+        Assert.Contains("t-42", invocations[0][^1]);
         Assert.Equal(["send-message", "--as-user", "11111111-2222-3333-4444-555555555555"], invocations[1].Take(3));
         Assert.Equal(4, invocations[1].Count);
         Assert.Contains("task.review.accepted", invocations[1][^1]);
@@ -358,6 +367,7 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
         var stateDir = Path.Combine(temp.Root, "state");
         Directory.CreateDirectory(stateDir);
         await File.WriteAllTextAsync(Path.Combine(stateDir, "cursor.txt"), cursorBefore.ToString());
+        await File.WriteAllTextAsync(Path.Combine(stateDir, "task-conversations.json"), """{"sidecar-live":"conv_live_1"}""");
 
         var config = AntigravitySidecarCommand.CreateDefaultWatcherConfig(Workspace, _factory.Server.BaseAddress.ToString());
         await File.WriteAllTextAsync(configPath, JsonSerializer.Serialize(config, CyberdyneJson.Indented));
@@ -367,7 +377,7 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
         AntigravitySidecarCommand.AgentApiRunner runner = (args, _) =>
         {
             dispatched.TrySetResult(args);
-            return Task.FromResult(new AgentApiResult(0, "conv_live_1", ""));
+            return Task.FromResult(new AgentApiResult(0, "ok", ""));
         };
 
         using var handler = _factory.Server.CreateHandler();
@@ -380,13 +390,16 @@ public sealed class WorkspaceEventsTests : IClassFixture<CyberdyneWebApplication
             runner,
             cts.Token);
 
-        var created = await tasks.CreateTaskAsync(Workspace, "Sidecar Live Task", "Wake Antigravity");
+        var created = await tasks.CreateTaskAsync(Workspace, "Sidecar Live Task", "Wake Antigravity", requestedTaskId: "sidecar-live");
+        var claim = await tasks.ClaimTaskAsync(Workspace, created.TaskId, "antigravity:live");
+        await tasks.SubmitForReviewAsync(Workspace, created.TaskId, claim.LeaseToken!, "Ready");
+        await tasks.ReviewTaskAsync(Workspace, created.TaskId, "ui-reviewer", accept: true);
         var argsReceived = await dispatched.Task.WaitAsync(Long);
         cts.Cancel();
         var exit = await watchTask.WaitAsync(Long);
 
         Assert.Equal(0, exit);
-        Assert.Equal("new-conversation", argsReceived[0]);
+        Assert.Equal(["send-message", "--as-user", "conv_live_1"], argsReceived.Take(3));
         Assert.Contains(created.TaskId, argsReceived[^1]);
 
         var persistedCursor = long.Parse((await File.ReadAllTextAsync(Path.Combine(stateDir, "cursor.txt"))).Trim());

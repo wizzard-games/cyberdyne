@@ -40,6 +40,8 @@ public sealed partial class TaskLeaseStore(
         string? requestedTaskId = null,
         string? actorId = null,
         string? harness = null,
+        IReadOnlyList<string>? allowedHarnesses = null,
+        string? suggestedModel = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
@@ -47,6 +49,8 @@ public sealed partial class TaskLeaseStore(
         actorId = TaskLeaseValidation.Clean(actorId);
         description = TaskLeaseValidation.Clean(description) ?? "";
         requiredAgentKey = TaskLeaseValidation.NormalizeOptionalAgentKey(requiredAgentKey);
+        var harnesses = TaskLeaseValidation.NormalizeHarnesses(allowedHarnesses);
+        suggestedModel = TaskLeaseValidation.Clean(suggestedModel);
 
         var taskId = string.IsNullOrWhiteSpace(requestedTaskId)
             ? $"task-{Guid.NewGuid():N}"[..17]
@@ -62,10 +66,10 @@ public sealed partial class TaskLeaseStore(
             """
             insert into agent_tasks(
                 workspace_key, task_id, title, description, state, priority, required_agent_key,
-                created_at, updated_at)
+                allowed_harnesses, suggested_model, created_at, updated_at)
             values (
                 $workspace_key, $task_id, $title, $description, $state, $priority, $required_agent_key,
-                $created_at, $updated_at);
+                $allowed_harnesses, $suggested_model, $created_at, $updated_at);
             """;
         insert.Parameters.AddWithValue("$workspace_key", workspaceKey);
         insert.Parameters.AddWithValue("$task_id", taskId);
@@ -74,6 +78,8 @@ public sealed partial class TaskLeaseStore(
         insert.Parameters.AddWithValue("$state", TaskLeaseStates.Open);
         insert.Parameters.AddWithValue("$priority", priority);
         insert.Parameters.AddWithValue("$required_agent_key", (object?)requiredAgentKey ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$allowed_harnesses", harnesses.Count == 0 ? DBNull.Value : string.Join(',', harnesses));
+        insert.Parameters.AddWithValue("$suggested_model", (object?)suggestedModel ?? DBNull.Value);
         insert.Parameters.AddWithValue("$created_at", now.ToString("O"));
         insert.Parameters.AddWithValue("$updated_at", now.ToString("O"));
         try
@@ -95,7 +101,7 @@ public sealed partial class TaskLeaseStore(
             agentKey: requiredAgentKey,
             TaskLeaseStates.Open,
             TaskLeaseStates.Open,
-            JsonSerializer.SerializeToElement(new { title, priority, requiredAgentKey, harness }, CyberdyneJson.Indented),
+            JsonSerializer.SerializeToElement(new { title, priority, requiredAgentKey, harness, allowedHarnesses = harnesses, suggestedModel }, CyberdyneJson.Indented),
             now,
             cancellationToken);
 
@@ -161,6 +167,13 @@ public sealed partial class TaskLeaseStore(
         {
             throw new InvalidOperationException(
                 $"Task '{taskId}' requires agent '{existing.RequiredAgentKey}', but caller agent is '{agentKey ?? "(none)"}'.");
+        }
+
+        if (existing.AllowedHarnesses.Count > 0
+            && (request.Harness is null || !existing.AllowedHarnesses.Contains(request.Harness)))
+        {
+            throw new InvalidOperationException(
+                $"Task '{taskId}' is only for {string.Join(" or ", existing.AllowedHarnesses)}, but this call came from {request.Harness ?? "an unknown harness"}. Pick another Task.");
         }
 
         var isTakeover = false;
@@ -262,9 +275,10 @@ public sealed partial class TaskLeaseStore(
         return new TaskActionResult(
             taskId,
             TaskLeaseStates.InProgress,
-            isTakeover
+            (isTakeover
                 ? $"Took over expired lease for task '{taskId}'."
-                : $"Claimed task '{taskId}'.",
+                : $"Claimed task '{taskId}'.")
+                + (existing.SuggestedModel is null ? "" : $" Suggested model: {existing.SuggestedModel}."),
             leaseToken,
             expiresAt,
             TaskLeaseValidation.TaskResourceUri(taskId));
@@ -873,7 +887,7 @@ public sealed partial class TaskLeaseStore(
                    lease_holder, lease_token, lease_acquired_at, lease_expires_at,
                    worktree_path, branch, base_sha, head_sha,
                    review_summary, review_evidence_json, review_feedback, reviewed_by,
-                   created_at, updated_at
+                   created_at, updated_at, allowed_harnesses, suggested_model
             from agent_tasks
             where workspace_key = $workspace_key
               and ($state is null or state = $state)
@@ -1042,7 +1056,7 @@ public sealed partial class TaskLeaseStore(
                    lease_holder, lease_token, lease_acquired_at, lease_expires_at,
                    worktree_path, branch, base_sha, head_sha,
                    review_summary, review_evidence_json, review_feedback, reviewed_by,
-                   created_at, updated_at
+                   created_at, updated_at, allowed_harnesses, suggested_model
             from agent_tasks
             where workspace_key = $workspace_key and task_id = $task_id
             limit 1;
@@ -1126,7 +1140,11 @@ public sealed partial class TaskLeaseStore(
             review,
             TaskLeaseValidation.ParseTimestamp(reader.GetString(19)),
             TaskLeaseValidation.ParseTimestamp(reader.GetString(20)),
-            []);
+            [])
+        {
+            AllowedHarnesses = reader.IsDBNull(21) ? [] : reader.GetString(21).Split(','),
+            SuggestedModel = reader.IsDBNull(22) ? null : reader.GetString(22)
+        };
     }
 
     private static async Task<IReadOnlyList<AgentTaskEvent>> ReadEventsAsync(
@@ -1333,6 +1351,8 @@ public sealed partial class TaskLeaseStore(
                 reviewed_by text null,
                 created_at text not null,
                 updated_at text not null,
+                allowed_harnesses text null,
+                suggested_model text null,
                 primary key (workspace_key, task_id)
             );
             create table if not exists agent_task_events (
@@ -1385,21 +1405,35 @@ public sealed partial class TaskLeaseStore(
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
 
-        // Databases made before attachment roles: add the column. Existing rows become evidence.
+        // Databases made before these columns: add them. Existing attachments become evidence.
+        await AddColumnIfMissingAsync(connection, "agent_task_attachments", "role", "text not null default 'evidence'", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "allowed_harnesses", "text null", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "suggested_model", "text null", cancellationToken);
+    }
+
+    private static async Task AddColumnIfMissingAsync(
+        SqliteConnection connection,
+        string table,
+        string column,
+        string definition,
+        CancellationToken cancellationToken)
+    {
         await using var columns = connection.CreateCommand();
-        columns.CommandText = "select count(*) from pragma_table_info('agent_task_attachments') where name = 'role';";
-        if (Convert.ToInt64(await columns.ExecuteScalarAsync(cancellationToken)) == 0)
+        columns.CommandText = $"select count(*) from pragma_table_info('{table}') where name = '{column}';";
+        if (Convert.ToInt64(await columns.ExecuteScalarAsync(cancellationToken)) != 0)
         {
-            await using var alter = connection.CreateCommand();
-            alter.CommandText = "alter table agent_task_attachments add column role text not null default 'evidence';";
-            try
-            {
-                await alter.ExecuteNonQueryAsync(cancellationToken);
-            }
-            catch (SqliteException exception) when (exception.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
-            {
-                // Another connection added the column between the check and the alter.
-            }
+            return;
+        }
+
+        await using var alter = connection.CreateCommand();
+        alter.CommandText = $"alter table {table} add column {column} {definition};";
+        try
+        {
+            await alter.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (SqliteException exception) when (exception.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
+        {
+            // Another connection added the column between the check and the alter.
         }
     }
 

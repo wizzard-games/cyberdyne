@@ -106,6 +106,10 @@
                                         {
                                             <span class="badge agent" title="Required agent key">@task.RequiredAgentKey</span>
                                         }
+                                        @if (task.AllowedHarnesses.Count > 0)
+                                        {
+                                            <span class="badge agent" title="Only these harnesses can claim this task">@string.Join(" or ", task.AllowedHarnesses)</span>
+                                        }
                                         @if (task.HasExpiredLease)
                                         {
                                             <span class="status-pill danger">Expired</span>

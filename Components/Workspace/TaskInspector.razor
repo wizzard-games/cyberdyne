@@ -19,6 +19,10 @@
                 {
                     <span class="badge agent" title="Required agent key">@Task.RequiredAgentKey</span>
                 }
+                @if (Task.AllowedHarnesses.Count > 0)
+                {
+                    <span class="badge agent" title="Only these harnesses can claim this task">@string.Join(" or ", Task.AllowedHarnesses)</span>
+                }
                 @if (Task.NeedsInput)
                 {
                     <span class="needs-input-pill">needs input</span>

@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Cyberdyne.Knowledge;
+using Cyberdyne.Rules;
 using Cyberdyne.Storage;
 using Cyberdyne.Workflows;
 using ModelContextProtocol.Extensions.Apps;
@@ -122,7 +124,7 @@ public sealed class McpAppUiTools
 
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
     [McpAppUi(Visibility = [McpUiToolVisibility.App])]
-    [Description("App-only tool invoked by the Cyberdyne Task/Asset MCP UI to approve, request changes, complete, release lease, or refresh a task.")]
+    [Description("App-only tool invoked by the Cyberdyne Task/Asset MCP UI to approve, request changes, complete, release lease, or refresh a task. Each call is the user pressing a button: an agent must never call it.")]
     public static async Task<CallToolResult> ui_task_action(
         string taskId,
         string action,
@@ -131,10 +133,26 @@ public sealed class McpAppUiTools
         CancellationToken cancellationToken,
         string? note = null,
         string? mergeCommit = null,
-        string? actorId = null)
+        string? actorId = null,
+        McpServer? server = null)
     {
         var workspaceKey = workspaceContext.GetWorkspaceKey();
         var effectiveActor = string.IsNullOrWhiteSpace(actorId) ? "user" : actorId.Trim();
+        if (string.Equals(action.Trim(), "approve", StringComparison.OrdinalIgnoreCase))
+        {
+            // The user pressed the button, so the rules see the same "ui" channel as an approval in the web UI.
+            await TaskGateEvaluator.EnforceAsync(
+                workspaceContext.GetService<CyberdyneRulesEngine>(),
+                workspaceContext.GetService<WorkspaceStore>(),
+                workspaceContext.GetService<GitRepoInspector>(),
+                workspaceContext.GetService<KnowledgePathRuleService>(),
+                workspaceKey,
+                RulesWorkflows.TaskReviewAccept,
+                new RuleCallerContext("ui", effectiveActor, workspaceContext.GetHarness(server)),
+                await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken),
+                cancellationToken: cancellationToken);
+        }
+
         var message = await TaskActionDispatcher.DispatchUiActionAsync(
             tasks,
             workspaceKey,

@@ -71,6 +71,34 @@ public sealed class HarnessIdentityTests : IClassFixture<CyberdyneWebApplication
     }
 
     [Fact]
+    public async Task RoutedTask_OverHttp_RefusesOtherHarnesses_AndOnlyTheClaimerSeesTheToken()
+    {
+        await using var claude = await ConnectAsync("2026-07-28", "claude-code", "undici");
+        await using var codex = await ConnectAsync("2025-06-18", "codex-mcp-client", "codex-mcp-client/0.178.0");
+        await CallAsync(claude, "task_create", new()
+        {
+            ["title"] = "For Codex", ["description"] = "", ["taskId"] = "routed", ["allowedHarnesses"] = new[] { "codex" }
+        });
+
+        var refused = await claude.CallToolAsync("task_claim", new Dictionary<string, object?> { ["taskId"] = "routed" });
+        Assert.True(refused.IsError);
+        Assert.Contains("only for codex", refused.Content.OfType<TextContentBlock>().Single().Text, StringComparison.Ordinal);
+
+        var token = (await CallAsync(codex, "task_claim", new() { ["taskId"] = "routed" })).GetProperty("leaseToken").GetString()!;
+        foreach (var tool in (string[])["task_get", "task_list", "cyberdyne_tasks_ui", "ui_task_action"])
+        {
+            var seen = await claude.CallToolAsync(tool, tool == "task_list"
+                ? new Dictionary<string, object?>()
+                : new Dictionary<string, object?> { ["taskId"] = "routed", ["action"] = "refresh" });
+            Assert.False(seen.IsError == true, tool);
+            Assert.DoesNotContain(token, JsonSerializer.Serialize(seen, ModelContextProtocol.McpJsonUtilities.DefaultOptions), StringComparison.Ordinal);
+        }
+
+        // The claimer still works with the token from its claim.
+        await CallAsync(codex, "task_submit_review", new() { ["taskId"] = "routed", ["leaseToken"] = token, ["summary"] = "Done." });
+    }
+
+    [Fact]
     public async Task EventsWithoutAHarness_UseTheActorId_AndAReleaseClearsTheClaimer()
     {
         var tasks = _factory.Services.GetRequiredService<TaskLeaseStore>();

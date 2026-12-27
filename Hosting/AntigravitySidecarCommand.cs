@@ -337,7 +337,7 @@ public static partial class AntigravitySidecarCommand
             Args: ["antigravity", "watch", "--config", watcherConfigPath],
             RestartPolicy: "always",
             DisplayName: displayName,
-            Description: $"Watches Cyberdyne workspace '{target.WorkspaceKey}' events and starts or wakes Antigravity conversations.",
+            Description: $"Watches Cyberdyne workspace '{target.WorkspaceKey}' events and wakes the Antigravity conversations bound to its Tasks.",
             AgentPermissions: new AntigravitySidecarPermissions(
                 WorkspaceUris: [workspaceUri],
                 AccessGrants:
@@ -423,6 +423,10 @@ public static partial class AntigravitySidecarCommand
         return 0;
     }
 
+    /// <summary>
+    /// Wakes only a conversation that <c>bind</c> linked to the Task. The user starts each session, so
+    /// no default rule opens a conversation: a Task for another Harness would start one here too.
+    /// </summary>
     public static AntigravityWatcherConfig CreateDefaultWatcherConfig(string workspaceKey, string baseUrl, string? model = null) =>
         new(
             Workspace: workspaceKey,
@@ -432,17 +436,13 @@ public static partial class AntigravitySidecarCommand
             Rules:
             [
                 new AntigravityWatcherRule(
-                    Events: [WorkspaceEventTypes.TaskCreated],
-                    Action: AntigravityWatcherActions.NewConversation,
-                    Prompt: "A new Cyberdyne task '{{taskId}}' ({{taskTitle}}) was created in workspace '{{workspaceKey}}'. Call workspace_index, load the worktree-task-loop skill, inspect task '{{taskId}}' with task_get, and work on it."),
-                new AntigravityWatcherRule(
                     Events:
                     [
                         WorkspaceEventTypes.TaskReviewAccepted,
                         WorkspaceEventTypes.TaskReviewRejected,
                         WorkspaceEventTypes.TaskAskAnswered
                     ],
-                    Action: AntigravityWatcherActions.WakeOrNewConversation,
+                    Action: AntigravityWatcherActions.WakeOnly,
                     Prompt: "Cyberdyne event '{{type}}' on task '{{taskId}}' ({{taskTitle}}): state is now '{{taskState}}'. Inspect task '{{taskId}}' with task_get and continue.")
             ]);
 
