@@ -49,10 +49,17 @@ public sealed partial class KnowledgeMarkdownParser
             documents.AddRange(ParseRoot(root, diagnostics, strict));
         }
 
+        // Decision 0003: a workspace doc overrides a Global one with the same id. Kept, the pair would be a fatal duplicate.
+        var workspaceIds = documents.Where(document => !IsGlobal(document)).Select(document => document.Id).ToHashSet(IdComparer);
+        documents.RemoveAll(document => IsGlobal(document) && workspaceIds.Contains(document.Id));
+
         var resolved = ResolveTargets(roots, documents, diagnostics);
         var canWriteGraph = !diagnostics.Any(diagnostic => IsSeverity(diagnostic, "fatal"));
         return new KnowledgeParseResult(resolved, diagnostics, canWriteGraph);
     }
+
+    private static bool IsGlobal(KnowledgeDocument document) =>
+        string.Equals(document.RootKey, WorkspaceKnowledgeRoots.GlobalRootKey, StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<KnowledgeDocument> ParseRoot(
         ResolvedKnowledgeRoot sourceRoot,
