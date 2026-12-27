@@ -81,13 +81,7 @@ public static class WorkspaceKnowledgeRoots
             return roots;
         }
 
-        var alreadyMounted = roots.Any(root =>
-            string.Equals(root.Key, GlobalRootKey, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(
-                root.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                fullGlobalPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase));
-        if (!alreadyMounted)
+        if (!roots.Any(root => IsGlobal(root, fullGlobalPath)))
         {
             roots.Add(new ResolvedKnowledgeRoot(
                 GlobalRootKey,
@@ -100,6 +94,14 @@ public static class WorkspaceKnowledgeRoots
 
         return roots;
     }
+
+    /// <summary>Whether a library is the Global kb, inherited or mounted by the workspace under a key of its own.</summary>
+    public static bool IsGlobal(ResolvedKnowledgeRoot root, string globalKbRoot) =>
+        string.Equals(root.Key, GlobalRootKey, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(
+            Path.TrimEndingDirectorySeparator(root.Path),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(globalKbRoot)),
+            StringComparison.OrdinalIgnoreCase);
 
     public static string? ResolveDocumentPath(
         WorkspaceRecord workspace,

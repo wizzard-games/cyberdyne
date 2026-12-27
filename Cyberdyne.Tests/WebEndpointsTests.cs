@@ -402,7 +402,8 @@ public sealed class WebEndpointsTests : IClassFixture<CyberdyneWebApplicationFac
         {
             ["__RequestVerificationToken"] = token,
             ["title"] = "Made in the UI",
-            ["taskId"] = "task-ui-actor"
+            ["taskId"] = "task-ui-actor",
+            ["reviewSetting"] = "none"
         });
 
         using var postResponse = await client.PostAsync("/workspaces/create-task-actor/tasks/create", form);
@@ -412,6 +413,8 @@ public sealed class WebEndpointsTests : IClassFixture<CyberdyneWebApplicationFac
         var task = await tasks.GetTaskAsync("create-task-actor", "task-ui-actor");
         Assert.NotNull(task);
         Assert.Equal("ui", Assert.Single(task.Events, e => e.Action == "task_create").ActorId);
+        // The user can relax the review setting here. An agent cannot, over MCP.
+        Assert.Equal(TaskReviewSettings.None, task.ReviewSetting);
     }
 
     private static string ExtractAntiforgeryToken(string html)

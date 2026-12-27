@@ -68,6 +68,20 @@ Then ask, for example: `Subscribe to task.created from cyberdyne`. The event typ
 
 The harness name comes from the MCP client, so these checks stop mistakes, not an agent that sets out to get past them.
 
+### Run a project across harnesses
+
+A project is a Task that has child Tasks. Create one Task for the goal. Then say "pick up project `<id>`" in Claude Code, Codex or Antigravity. The session makes one call, `project_pickup`:
+
+- **The first session is the orchestrator.** It plans, and creates child Tasks with `parentTaskId`, `dependsOn` and `allowedHarnesses`.
+- **Each later session is a worker.** It gets the next Task that its harness may take, or the reasons why none is free.
+- **The answer has all it needs:** the brief, review notes, role and loop instructions, review setting, lease token, and a worktree path and branch to create.
+- **With the lease token, the same call claims nothing** and returns the same work. Use it after a wake-up.
+- **An orchestrator whose lease ran out** is replaced only with `takeOver: true`, after the agent asks you.
+
+A role is a skill. A Task names it in `requiredAgentKey`, and a project's `childRole` is the default for its Tasks. `project-loop`, `coder` and `reviewer` are built in. To change one, write a skill with the same name in the workspace kb or the Global kb. Cyberdyne uses the workspace version first, then the Global one, then its own. For a variant, use a new name, such as `reviewer-security`.
+
+Role text never grants permission. A Task stores a `reviewSetting` (`none`, `agent` or `human`), and an agent cannot relax it. Today only you can approve, whatever the setting is.
+
 ### Wake an Antigravity conversation
 
 `cyberdyne antigravity install-sidecar` installs a watcher. It wakes only a conversation that you linked with `cyberdyne antigravity bind <taskId>`, and it opens no new ones. To open one for each new Task, add a rule for `task.created` with the action `new_conversation` to `watcher-config.json`. An existing `watcher-config.json` stays as it is unless you pass `--force`.

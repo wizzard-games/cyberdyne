@@ -30,6 +30,7 @@ public sealed class TaskWorkflowTools
             catch (Exception exception) when (
                 exception is ArgumentException or InvalidOperationException
                 && (request.Params?.Name?.StartsWith("task_", StringComparison.Ordinal) == true
+                    || request.Params?.Name?.StartsWith("project_", StringComparison.Ordinal) == true
                     || request.Params?.Name?.StartsWith("ui_task_", StringComparison.Ordinal) == true))
             {
                 throw new McpException(exception.Message, exception);
@@ -45,11 +46,15 @@ public sealed class TaskWorkflowTools
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
         int priority = 0,
-        string? requiredAgentKey = null,
+        [Description("Optional. The role that builds the Task, which is the name of a skill, such as coder or reviewer-security. Defaults to the project's childRole.")] string? requiredAgentKey = null,
         string? taskId = null,
         [Description("Optional. Who creates the Task, as <harness>:<worktree folder>, such as claude-code:init-cleanup. The server already records the harness from the MCP call.")] string? actorId = null,
         [Description("Optional. The only harnesses that may claim the Task, by the name each one sends: claude-code, claude-ai (Claude Desktop chat), codex, antigravity. task_claim refuses any other. Leave it out for any harness.")] string[]? allowedHarnesses = null,
         [Description("Optional. The model that suits the Task. Advice for the session that claims it, not checked.")] string? suggestedModel = null,
+        [Description("Optional. The project that the Task belongs to. A project is a Task that has child Tasks.")] string? parentTaskId = null,
+        [Description("Optional. Existing Tasks that must be completed before this one can be claimed.")] string[]? dependsOn = null,
+        [Description("Optional. Who reviews the Task: none, agent or human. Defaults to the project's setting, or human. Only the user can relax it, in the web UI. Today only the user approves, whatever the setting.")] string? reviewSetting = null,
+        [Description("Optional, for a project. The role of each child Task that names none.")] string? childRole = null,
         McpServer? server = null)
     {
         var task = await tasks.CreateTaskAsync(
@@ -63,6 +68,11 @@ public sealed class TaskWorkflowTools
             workspaceContext.GetHarness(server),
             allowedHarnesses,
             suggestedModel,
+            parentTaskId,
+            dependsOn,
+            reviewSetting,
+            childRole,
+            requestedByUser: false,
             cancellationToken);
         return JsonSerializer.Serialize(task, CyberdyneJson.Indented);
     }
@@ -85,7 +95,7 @@ public sealed class TaskWorkflowTools
             agentKey,
             expiredLeasesOnly,
             take,
-            cancellationToken);
+            cancellationToken: cancellationToken);
         var summaries = list.Select(AgentTaskSummary.Create).ToArray();
         return new CallToolResult
         {

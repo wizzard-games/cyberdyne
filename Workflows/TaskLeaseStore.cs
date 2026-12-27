@@ -23,6 +23,9 @@ public sealed partial class TaskLeaseStore(
     public const int MinLeaseTtlSeconds = 60;
     public const int MaxLeaseTtlSeconds = 86400;
 
+    /// <summary>Higher than the cap on a board list: a child Task left out would look like finished work.</summary>
+    public const int MaxChildTasks = 1000;
+
     private const string DbFileName = "workflow.sqlite";
 
     private readonly string _dataRoot = options.DataRoot;
@@ -42,6 +45,11 @@ public sealed partial class TaskLeaseStore(
         string? harness = null,
         IReadOnlyList<string>? allowedHarnesses = null,
         string? suggestedModel = null,
+        string? parentTaskId = null,
+        IReadOnlyList<string>? dependsOn = null,
+        string? reviewSetting = null,
+        string? childRole = null,
+        bool requestedByUser = false,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
@@ -51,6 +59,12 @@ public sealed partial class TaskLeaseStore(
         requiredAgentKey = TaskLeaseValidation.NormalizeOptionalAgentKey(requiredAgentKey);
         var harnesses = TaskLeaseValidation.NormalizeHarnesses(allowedHarnesses);
         suggestedModel = TaskLeaseValidation.Clean(suggestedModel);
+        parentTaskId = TaskLeaseValidation.Clean(parentTaskId);
+        childRole = TaskLeaseValidation.NormalizeOptionalAgentKey(childRole);
+        var dependencies = (dependsOn ?? [])
+            .Select(id => TaskLeaseValidation.RequireText(id, "A dependsOn Task id is empty."))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
         var taskId = string.IsNullOrWhiteSpace(requestedTaskId)
             ? $"task-{Guid.NewGuid():N}"[..17]
@@ -60,16 +74,50 @@ public sealed partial class TaskLeaseStore(
         await using var connection = await OpenForWriteAsync(workspaceKey, cancellationToken);
         await using var tx = await WorkspaceSqlite.BeginImmediateTransactionAsync(connection, cancellationToken);
 
+        if (parentTaskId is not null && dependencies.Contains(parentTaskId, StringComparer.Ordinal))
+        {
+            throw new ArgumentException($"A Task cannot depend on its own project '{parentTaskId}', which ends after it.");
+        }
+
+        // A dependency must exist first, and nothing edits the list later, so Tasks cannot wait for each other in a circle.
+        foreach (var dependency in dependencies)
+        {
+            _ = await ReadTaskRowAsync(connection, tx, workspaceKey, dependency, now, cancellationToken)
+                ?? throw new InvalidOperationException($"dependsOn names Task '{dependency}', which was not found.");
+        }
+
+        var parent = parentTaskId is null
+            ? null
+            : await ReadTaskRowAsync(connection, tx, workspaceKey, parentTaskId, now, cancellationToken)
+                ?? throw new InvalidOperationException($"Parent Task '{parentTaskId}' was not found.");
+        if (parent?.ParentTaskId is { } project)
+        {
+            throw new InvalidOperationException($"Task '{parentTaskId}' belongs to project '{project}', so it cannot have child Tasks. Use '{project}' as the parent.");
+        }
+
+        requiredAgentKey ??= parent?.ChildRole;
+        var defaultReview = parent?.ReviewSetting ?? TaskReviewSettings.Human;
+        reviewSetting = TaskLeaseValidation.Clean(reviewSetting) is { } requested
+            ? TaskReviewSettings.Normalize(requested)
+            : defaultReview;
+        if (!requestedByUser && TaskReviewSettings.IsWeaker(reviewSetting, defaultReview))
+        {
+            throw new InvalidOperationException(
+                $"Only the user can relax the review setting from '{defaultReview}' to '{reviewSetting}', in the web UI.");
+        }
+
         await using var insert = connection.CreateCommand();
         insert.Transaction = tx;
         insert.CommandText =
             """
             insert into agent_tasks(
                 workspace_key, task_id, title, description, state, priority, required_agent_key,
-                allowed_harnesses, suggested_model, created_at, updated_at)
+                allowed_harnesses, suggested_model, parent_task_id, depends_on, review_setting, child_role,
+                created_at, updated_at)
             values (
                 $workspace_key, $task_id, $title, $description, $state, $priority, $required_agent_key,
-                $allowed_harnesses, $suggested_model, $created_at, $updated_at);
+                $allowed_harnesses, $suggested_model, $parent_task_id, $depends_on, $review_setting, $child_role,
+                $created_at, $updated_at);
             """;
         insert.Parameters.AddWithValue("$workspace_key", workspaceKey);
         insert.Parameters.AddWithValue("$task_id", taskId);
@@ -80,6 +128,10 @@ public sealed partial class TaskLeaseStore(
         insert.Parameters.AddWithValue("$required_agent_key", (object?)requiredAgentKey ?? DBNull.Value);
         insert.Parameters.AddWithValue("$allowed_harnesses", harnesses.Count == 0 ? DBNull.Value : string.Join(',', harnesses));
         insert.Parameters.AddWithValue("$suggested_model", (object?)suggestedModel ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$parent_task_id", (object?)parentTaskId ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$depends_on", dependencies.Length == 0 ? DBNull.Value : string.Join(',', dependencies));
+        insert.Parameters.AddWithValue("$review_setting", reviewSetting);
+        insert.Parameters.AddWithValue("$child_role", (object?)childRole ?? DBNull.Value);
         insert.Parameters.AddWithValue("$created_at", now.ToString("O"));
         insert.Parameters.AddWithValue("$updated_at", now.ToString("O"));
         try
@@ -101,7 +153,19 @@ public sealed partial class TaskLeaseStore(
             agentKey: requiredAgentKey,
             TaskLeaseStates.Open,
             TaskLeaseStates.Open,
-            JsonSerializer.SerializeToElement(new { title, priority, requiredAgentKey, harness, allowedHarnesses = harnesses, suggestedModel }, CyberdyneJson.Indented),
+            JsonSerializer.SerializeToElement(new
+            {
+                title,
+                priority,
+                requiredAgentKey,
+                harness,
+                allowedHarnesses = harnesses,
+                suggestedModel,
+                parentTaskId,
+                dependsOn = dependencies,
+                reviewSetting,
+                childRole
+            }, CyberdyneJson.Indented),
             now,
             cancellationToken);
 
@@ -174,6 +238,12 @@ public sealed partial class TaskLeaseStore(
         {
             throw new InvalidOperationException(
                 $"Task '{taskId}' is only for {string.Join(" or ", existing.AllowedHarnesses)}, but this call came from {request.Harness ?? "an unknown harness"}. Pick another Task.");
+        }
+
+        if (await ReadUnfinishedAsync(connection, tx, workspaceKey, existing.DependsOn, cancellationToken) is { Count: > 0 } unfinished)
+        {
+            throw new InvalidOperationException(
+                $"Task '{taskId}' waits for {string.Join(" and ", unfinished.Select(id => $"'{id}'"))} to be completed.");
         }
 
         var isTakeover = false;
@@ -865,6 +935,7 @@ public sealed partial class TaskLeaseStore(
         string? agentKey = null,
         bool expiredLeasesOnly = false,
         int take = 50,
+        string? parentTaskId = null,
         CancellationToken cancellationToken = default)
     {
         if (!WorkspaceKeys.IsValid(workspaceKey))
@@ -887,18 +958,21 @@ public sealed partial class TaskLeaseStore(
                    lease_holder, lease_token, lease_acquired_at, lease_expires_at,
                    worktree_path, branch, base_sha, head_sha,
                    review_summary, review_evidence_json, review_feedback, reviewed_by,
-                   created_at, updated_at, allowed_harnesses, suggested_model
+                   created_at, updated_at, allowed_harnesses, suggested_model,
+                   parent_task_id, depends_on, review_setting, child_role
             from agent_tasks
             where workspace_key = $workspace_key
               and ($state is null or state = $state)
               and ($agent_key is null or assigned_agent_key = $agent_key or required_agent_key = $agent_key)
+              and ($parent_task_id is null or parent_task_id = $parent_task_id)
             order by priority desc, updated_at desc
             limit $take;
             """;
         command.Parameters.AddWithValue("$workspace_key", workspaceKey);
         command.Parameters.AddWithValue("$state", (object?)TaskLeaseValidation.Clean(state)?.ToLowerInvariant() ?? DBNull.Value);
         command.Parameters.AddWithValue("$agent_key", (object?)TaskLeaseValidation.Clean(agentKey)?.ToLowerInvariant() ?? DBNull.Value);
-        command.Parameters.AddWithValue("$take", Math.Clamp(take, 1, 200));
+        command.Parameters.AddWithValue("$parent_task_id", (object?)TaskLeaseValidation.Clean(parentTaskId) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$take", Math.Clamp(take, 1, parentTaskId is null ? 200 : MaxChildTasks));
 
         var baseTasks = new List<AgentTask>();
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -991,6 +1065,41 @@ public sealed partial class TaskLeaseStore(
         return value is string s && !string.IsNullOrWhiteSpace(s) ? s : null;
     }
 
+    /// <summary>Returns the listed Tasks that are not completed. A deleted Task holds nothing up.</summary>
+    private static async Task<IReadOnlyList<string>> ReadUnfinishedAsync(
+        SqliteConnection connection,
+        SqliteTransaction tx,
+        string workspaceKey,
+        IReadOnlyList<string> taskIds,
+        CancellationToken cancellationToken)
+    {
+        if (taskIds.Count == 0)
+        {
+            return [];
+        }
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText =
+            $"""
+            select task_id
+            from agent_tasks
+            where workspace_key = $workspace_key and state <> $completed and task_id in {AddTaskIdInClause(command, taskIds)}
+            order by task_id;
+            """;
+        command.Parameters.AddWithValue("$workspace_key", workspaceKey);
+        command.Parameters.AddWithValue("$completed", TaskLeaseStates.Completed);
+
+        var unfinished = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            unfinished.Add(reader.GetString(0));
+        }
+
+        return unfinished;
+    }
+
     private static async Task EnsureWorktreeNotLeasedByAnotherTaskAsync(
         SqliteConnection connection,
         SqliteTransaction tx,
@@ -1056,7 +1165,8 @@ public sealed partial class TaskLeaseStore(
                    lease_holder, lease_token, lease_acquired_at, lease_expires_at,
                    worktree_path, branch, base_sha, head_sha,
                    review_summary, review_evidence_json, review_feedback, reviewed_by,
-                   created_at, updated_at, allowed_harnesses, suggested_model
+                   created_at, updated_at, allowed_harnesses, suggested_model,
+                   parent_task_id, depends_on, review_setting, child_role
             from agent_tasks
             where workspace_key = $workspace_key and task_id = $task_id
             limit 1;
@@ -1143,7 +1253,11 @@ public sealed partial class TaskLeaseStore(
             [])
         {
             AllowedHarnesses = reader.IsDBNull(21) ? [] : reader.GetString(21).Split(','),
-            SuggestedModel = reader.IsDBNull(22) ? null : reader.GetString(22)
+            SuggestedModel = reader.IsDBNull(22) ? null : reader.GetString(22),
+            ParentTaskId = reader.IsDBNull(23) ? null : reader.GetString(23),
+            DependsOn = reader.IsDBNull(24) ? [] : reader.GetString(24).Split(','),
+            ReviewSetting = reader.GetString(25),
+            ChildRole = reader.IsDBNull(26) ? null : reader.GetString(26)
         };
     }
 
@@ -1353,6 +1467,10 @@ public sealed partial class TaskLeaseStore(
                 updated_at text not null,
                 allowed_harnesses text null,
                 suggested_model text null,
+                parent_task_id text null,
+                depends_on text null,
+                review_setting text not null default 'human',
+                child_role text null,
                 primary key (workspace_key, task_id)
             );
             create table if not exists agent_task_events (
@@ -1409,6 +1527,10 @@ public sealed partial class TaskLeaseStore(
         await AddColumnIfMissingAsync(connection, "agent_task_attachments", "role", "text not null default 'evidence'", cancellationToken);
         await AddColumnIfMissingAsync(connection, "agent_tasks", "allowed_harnesses", "text null", cancellationToken);
         await AddColumnIfMissingAsync(connection, "agent_tasks", "suggested_model", "text null", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "parent_task_id", "text null", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "depends_on", "text null", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "review_setting", "text not null default 'human'", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "child_role", "text null", cancellationToken);
     }
 
     private static async Task AddColumnIfMissingAsync(

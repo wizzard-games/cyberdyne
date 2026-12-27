@@ -162,6 +162,8 @@ public static class WorkspaceHttpEndpoints
             string.IsNullOrWhiteSpace(requiredAgentKey) ? null : requiredAgentKey,
             string.IsNullOrWhiteSpace(requestedTaskId) ? null : requestedTaskId,
             actorId: "ui",
+            reviewSetting: form["reviewSetting"].ToString(),
+            requestedByUser: true,
             cancellationToken: cancellationToken);
         return TypedResults.Redirect(TasksTabUrl(workspaceKey, created.TaskId));
     }

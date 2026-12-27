@@ -101,6 +101,21 @@ public sealed record AgentTask(
     /// <summary>Advice for the session that claims the Task. No MCP call names its model, so this is not a gate.</summary>
     public string? SuggestedModel { get; init; }
 
+    /// <summary>The project that this Task belongs to. A project is a Task that has child Tasks.</summary>
+    public string? ParentTaskId { get; init; }
+
+    /// <summary>The Tasks that must be completed before this one can be claimed.</summary>
+    public IReadOnlyList<string> DependsOn { get; init; } = [];
+
+    /// <summary>
+    /// Who reviews the Task (<see cref="TaskReviewSettings"/>). On a project it is also the default for its child
+    /// Tasks. No setting lets an agent approve yet.
+    /// </summary>
+    public string ReviewSetting { get; init; } = TaskReviewSettings.Human;
+
+    /// <summary>On a project, the role (<see cref="RequiredAgentKey"/>) of each child Task that names none.</summary>
+    public string? ChildRole { get; init; }
+
     public IReadOnlyList<TaskAttachment> Attachments { get; init; } = [];
     public IReadOnlyList<TaskInputRequest> Requests { get; init; } = [];
     public bool HasActiveLease => Lease is not null && !Lease.IsExpired;
@@ -114,6 +129,27 @@ public sealed record AgentTask(
     public TaskAgent? ClaimedBy => State == TaskLeaseStates.Open
         ? null
         : TaskAgent.FromEvent(Events.LastOrDefault(e => e.Action is "task_claim" or "lease_takeover"));
+}
+
+/// <summary>Who reviews a Task, from the least strict to the strictest.</summary>
+public static class TaskReviewSettings
+{
+    public const string None = "none";
+    public const string Agent = "agent";
+    public const string Human = "human";
+
+    private static readonly string[] ByStrictness = [None, Agent, Human];
+
+    public static string Normalize(string setting)
+    {
+        var cleaned = setting.Trim().ToLowerInvariant();
+        return ByStrictness.Contains(cleaned)
+            ? cleaned
+            : throw new ArgumentException($"Review setting '{setting.Trim()}' is invalid. Use one of: {string.Join(", ", ByStrictness)}.");
+    }
+
+    public static bool IsWeaker(string setting, string than) =>
+        Array.IndexOf(ByStrictness, setting) < Array.IndexOf(ByStrictness, than);
 }
 
 /// <summary>
@@ -136,7 +172,9 @@ public sealed record AgentTaskSummary(
     string? CreatedBy = null,
     string? ClaimedBy = null,
     IReadOnlyList<string>? AllowedHarnesses = null,
-    string? SuggestedModel = null)
+    string? SuggestedModel = null,
+    string? ParentTaskId = null,
+    IReadOnlyList<string>? DependsOn = null)
 {
     public string Resource => TaskLeaseValidation.TaskResourceUri(TaskId);
 
@@ -158,7 +196,9 @@ public sealed record AgentTaskSummary(
             task.CreatedBy?.Label,
             task.ClaimedBy?.Label,
             task.AllowedHarnesses,
-            task.SuggestedModel);
+            task.SuggestedModel,
+            task.ParentTaskId,
+            task.DependsOn);
 }
 
 /// <summary>A lease without its token: holders get the token from <c>task_claim</c>, never from a list.</summary>
