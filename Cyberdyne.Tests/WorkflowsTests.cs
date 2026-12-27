@@ -65,6 +65,60 @@ public sealed class WorkflowsTests
     }
 
     [Fact]
+    public async Task ClaimTask_RefusesAHarnessThatTheTaskDoesNotAllow()
+    {
+        using var temp = TestDataRoot.Create();
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
+        var store = temp.CreateTaskLeaseStore(clock);
+        var task = await store.CreateTaskAsync(
+            "cyberdyne", "Codex only", "", allowedHarnesses: ["Codex", "codex-mcp-client"], suggestedModel: " gpt-5-codex ");
+        Assert.Equal(["codex"], task.AllowedHarnesses);
+        Assert.Equal("gpt-5-codex", task.SuggestedModel);
+
+        Task<TaskActionResult> Claim(string? harness) =>
+            store.ClaimTaskAsync(new ClaimTaskRequest("cyberdyne", task.TaskId, "session-1", TtlSeconds: 60, Harness: harness));
+
+        var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Claim("claude-code"));
+        Assert.Contains("only for codex, but this call came from claude-code", wrong.Message, StringComparison.Ordinal);
+        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(() => Claim(null));
+        Assert.Contains("an unknown harness", unknown.Message, StringComparison.Ordinal);
+
+        var claimed = await Claim("codex");
+        Assert.Contains("Suggested model: gpt-5-codex.", claimed.Message, StringComparison.Ordinal);
+
+        // An expired lease does not open the Task to another harness.
+        clock.Advance(TimeSpan.FromSeconds(61));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Claim("claude-code"));
+        await Claim("codex");
+
+        var summary = AgentTaskSummary.Create(Assert.Single(await store.ListTasksAsync("cyberdyne")));
+        Assert.Equal(["codex"], summary.AllowedHarnesses);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.CreateTaskAsync("cyberdyne", "Bad", "", allowedHarnesses: [" "]));
+    }
+
+    [Fact]
+    public async Task TasksFromBeforeHarnessRouting_StayOpenToAnyHarness()
+    {
+        using var temp = TestDataRoot.Create();
+        var task = await temp.CreateTaskLeaseStore().CreateTaskAsync("cyberdyne", "Old", "");
+        var database = Directory.GetFiles(temp.Root, "workflow.sqlite", SearchOption.AllDirectories).Single();
+        await using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "alter table agent_tasks drop column allowed_harnesses; alter table agent_tasks drop column suggested_model;";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var store = temp.CreateTaskLeaseStore();
+        Assert.Empty((await store.GetTaskAsync("cyberdyne", task.TaskId))!.AllowedHarnesses);
+        var claim = await store.ClaimTaskAsync(new ClaimTaskRequest("cyberdyne", task.TaskId, "session-1", Harness: "claude-code"));
+        Assert.Equal(TaskLeaseStates.InProgress, claim.State);
+    }
+
+    [Fact]
     public async Task ListWorktrees_LeavesOutCompletedTasks()
     {
         using var temp = TestDataRoot.Create();
@@ -134,7 +188,11 @@ public sealed class WorkflowsTests
         using var reclaimDoc = JsonDocument.Parse(reclaimJson);
         var leaseToken2 = reclaimDoc.RootElement.GetProperty("leaseToken").GetString()!;
         await TaskWorkflowTools.task_submit_review(taskId, leaseToken2, "Added exclusivity test.", tasks, context, CancellationToken.None, headSha: "ccc333");
-        await TaskWorkflowTools.task_review(taskId, "chatgpt-reviewer", "accept", tasks, context, CancellationToken.None, note: "Looks good.");
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TaskWorkflowTools.task_review(taskId, "chatgpt-reviewer", "accept", tasks, context, CancellationToken.None, note: "Looks good."));
+        Assert.Contains("Only the user can approve", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(TaskLeaseStates.AwaitingReview, (await tasks.GetTaskAsync("cyberdyne", taskId))!.State);
+        await tasks.ReviewTaskAsync("cyberdyne", taskId, "ui-reviewer", accept: true, "Looks good.");
         await TaskWorkflowTools.task_complete(taskId, "human", tasks, context, CancellationToken.None, mergeCommit: "ddd444");
 
         var listResult = await TaskWorkflowTools.task_list(tasks, context, CancellationToken.None);

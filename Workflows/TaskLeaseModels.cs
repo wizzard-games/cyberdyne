@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Cyberdyne.Workflows;
 
@@ -13,10 +14,14 @@ public static class TaskLeaseStates
     public const string Cancelled = "cancelled";
 }
 
+/// <summary>
+/// <c>Token</c> proves who holds the lease, so it never leaves the server in a Task payload.
+/// Only <c>task_claim</c> and <c>task_lease_renew</c> return it, in <see cref="TaskActionResult"/>.
+/// </summary>
 public sealed record TaskLeaseInfo(
     string Holder,
     string? AgentKey,
-    string Token,
+    [property: JsonIgnore] string Token,
     DateTimeOffset AcquiredAt,
     DateTimeOffset ExpiresAt,
     bool IsExpired);
@@ -90,6 +95,12 @@ public sealed record AgentTask(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<AgentTaskEvent> Events)
 {
+    /// <summary>The Harnesses that may claim the Task, such as <c>codex</c>. Empty means any.</summary>
+    public IReadOnlyList<string> AllowedHarnesses { get; init; } = [];
+
+    /// <summary>Advice for the session that claims the Task. No MCP call names its model, so this is not a gate.</summary>
+    public string? SuggestedModel { get; init; }
+
     public IReadOnlyList<TaskAttachment> Attachments { get; init; } = [];
     public IReadOnlyList<TaskInputRequest> Requests { get; init; } = [];
     public bool HasActiveLease => Lease is not null && !Lease.IsExpired;
@@ -123,7 +134,9 @@ public sealed record AgentTaskSummary(
     DateTimeOffset UpdatedAt,
     int OpenRequestCount = 0,
     string? CreatedBy = null,
-    string? ClaimedBy = null)
+    string? ClaimedBy = null,
+    IReadOnlyList<string>? AllowedHarnesses = null,
+    string? SuggestedModel = null)
 {
     public string Resource => TaskLeaseValidation.TaskResourceUri(TaskId);
 
@@ -143,7 +156,9 @@ public sealed record AgentTaskSummary(
             task.UpdatedAt,
             task.OpenRequestCount,
             task.CreatedBy?.Label,
-            task.ClaimedBy?.Label);
+            task.ClaimedBy?.Label,
+            task.AllowedHarnesses,
+            task.SuggestedModel);
 }
 
 /// <summary>A lease without its token: holders get the token from <c>task_claim</c>, never from a list.</summary>

@@ -16,12 +16,12 @@ public static class HarnessIdentity
     /// <param name="userAgent">The HTTP <c>User-Agent</c> header.</param>
     public static string? Detect(string? clientName, string? userAgent)
     {
-        if (ToKey(clientName) is { } fromClient)
+        if (NormalizeName(clientName) is { } fromClient)
         {
             return fromClient;
         }
 
-        var fromUserAgent = ToKey(userAgent?.Split('/')[0]);
+        var fromUserAgent = NormalizeName(userAgent?.Split('/')[0]);
         return fromUserAgent is not null && KnownUserAgents.Contains(fromUserAgent) ? fromUserAgent : null;
     }
 
@@ -32,7 +32,8 @@ public static class HarnessIdentity
         return harness is null || string.IsNullOrEmpty(folder) ? harness : $"{harness}:{folder}";
     }
 
-    private static string? ToKey(string? name)
+    /// <summary>The key form of a Harness name: <c>Claude Code</c> becomes <c>claude-code</c>, <c>codex-mcp-client</c> becomes <c>codex</c>.</summary>
+    public static string? NormalizeName(string? name)
     {
         // A bridge adds itself: "claude-ai (via mcp-remote 0.1.37)".
         var key = WorkspaceKeys.Slugify((name ?? "").Split(" (")[0]);

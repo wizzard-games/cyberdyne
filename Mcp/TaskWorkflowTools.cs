@@ -29,7 +29,8 @@ public sealed class TaskWorkflowTools
             }
             catch (Exception exception) when (
                 exception is ArgumentException or InvalidOperationException
-                && request.Params?.Name?.StartsWith("task_", StringComparison.Ordinal) == true)
+                && (request.Params?.Name?.StartsWith("task_", StringComparison.Ordinal) == true
+                    || request.Params?.Name?.StartsWith("ui_task_", StringComparison.Ordinal) == true))
             {
                 throw new McpException(exception.Message, exception);
             }
@@ -47,6 +48,8 @@ public sealed class TaskWorkflowTools
         string? requiredAgentKey = null,
         string? taskId = null,
         [Description("Optional. Who creates the Task, as <harness>:<worktree folder>, such as claude-code:init-cleanup. The server already records the harness from the MCP call.")] string? actorId = null,
+        [Description("Optional. The only harnesses that may claim the Task, by the name each one sends: claude-code, claude-ai (Claude Desktop chat), codex, antigravity. task_claim refuses any other. Leave it out for any harness.")] string[]? allowedHarnesses = null,
+        [Description("Optional. The model that suits the Task. Advice for the session that claims it, not checked.")] string? suggestedModel = null,
         McpServer? server = null)
     {
         var task = await tasks.CreateTaskAsync(
@@ -58,6 +61,8 @@ public sealed class TaskWorkflowTools
             taskId,
             actorId,
             workspaceContext.GetHarness(server),
+            allowedHarnesses,
+            suggestedModel,
             cancellationToken);
         return JsonSerializer.Serialize(task, CyberdyneJson.Indented);
     }
@@ -111,7 +116,7 @@ public sealed class TaskWorkflowTools
     }
 
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Atomically claims an open, changes_requested, or lease-expired task with a TTL lease and binds it to an optional git worktree/branch. Enforces exclusive worktree/branch leases and required agent keys.")]
+    [Description("Atomically claims an open, changes_requested, or lease-expired task with a TTL lease and binds it to an optional git worktree/branch. Enforces exclusive worktree/branch leases, required agent keys and the Task's allowedHarnesses. Keep the leaseToken it returns: task_get does not show it.")]
     public static async Task<string> task_claim(
         string taskId,
         TaskLeaseStore tasks,
@@ -249,7 +254,7 @@ public sealed class TaskWorkflowTools
     }
 
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Reviewer action: accepts ('accept') or rejects ('reject') a task awaiting review. Accepting moves the task to 'approved'; rejecting requires note/feedback and moves it to 'changes_requested' while preserving its bound worktree/branch.")]
+    [Description("Reviewer action: asks for changes on a task awaiting review, with decision 'reject' and a note. The task moves to 'changes_requested' and keeps its bound worktree/branch. Only the user can approve, from the workspace UI or the task widget, so 'accept' is refused: when the work is good, tell the user it is ready to approve.")]
     public static async Task<string> task_review(
         string taskId,
         string reviewerId,
@@ -257,39 +262,25 @@ public sealed class TaskWorkflowTools
         TaskLeaseStore tasks,
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
-        string? note = null,
-        McpServer? server = null)
+        string? note = null)
     {
-        var normalized = (decision ?? string.Empty).Trim().ToLowerInvariant();
-        var accept = normalized switch
+        switch ((decision ?? string.Empty).Trim().ToLowerInvariant())
         {
-            "accept" or "approve" => true,
-            "reject" or "changes_requested" => false,
-            _ => throw new ArgumentException("Review decision must be 'accept' or 'reject'.")
-        };
-
-        var workspaceKey = workspaceContext.GetWorkspaceKey();
-        if (accept)
-        {
-            var existingTask = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken);
-            await TaskGateEvaluator.EnforceAsync(
-                workspaceContext.GetService<CyberdyneRulesEngine>(),
-                workspaceContext.GetService<WorkspaceStore>(),
-                workspaceContext.GetService<GitRepoInspector>(),
-                workspaceContext.GetService<KnowledgePathRuleService>(),
-                workspaceKey,
-                RulesWorkflows.TaskReviewAccept,
-                new RuleCallerContext("mcp", reviewerId, workspaceContext.GetHarness(server)),
-                existingTask,
-                cancellationToken: cancellationToken);
+            case "reject" or "changes_requested":
+                break;
+            case "accept" or "approve":
+                throw new InvalidOperationException(
+                    $"Only the user can approve task '{taskId}', from the workspace UI or the task widget. Tell the user it is ready to approve, or reject it with a note.");
+            default:
+                throw new ArgumentException("Review decision must be 'reject'. Only the user can approve.");
         }
 
         var result = await TaskActionDispatcher.ReviewAsync(
             tasks,
-            workspaceKey,
+            workspaceContext.GetWorkspaceKey(),
             taskId,
             reviewerId,
-            accept,
+            accept: false,
             note,
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);

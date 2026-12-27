@@ -59,6 +59,19 @@ claude
 
 Then ask, for example: `Subscribe to task.created from cyberdyne`. The event types are `task.created`, `task.completed`, `task.review.submitted`, `task.review.accepted`, `task.review.rejected`, `task.ask.created`, `task.ask.answered` and `task.ask.withdrawn`. Each takes the optional filters `taskId`, `agentKey` and `excludeActor`.
 
+### Control which agent does what
+
+- **Route a Task to a harness.** Pass `allowedHarnesses` to `task_create`, such as `["codex"]`. `task_claim` refuses every other harness. The names are `claude-code`, `claude-ai` (Claude Desktop chat), `codex` and `antigravity`. Without the list, any harness can claim the Task.
+- **Suggest a model.** `suggestedModel` is advice for the session that claims the Task. A harness does not send its model, so Cyberdyne cannot check it.
+- **Only you approve.** `task_review` lets an agent ask for changes, but it refuses an approval. Approve in the web UI or the task widget. The rules in `rules.json` apply to both.
+- **Lease tokens stay private.** Only `task_claim` and `task_lease_renew` return a token, to the session that holds the lease.
+
+The harness name comes from the MCP client, so these checks stop mistakes, not an agent that sets out to get past them.
+
+### Wake an Antigravity conversation
+
+`cyberdyne antigravity install-sidecar` installs a watcher. It wakes only a conversation that you linked with `cyberdyne antigravity bind <taskId>`, and it opens no new ones. To open one for each new Task, add a rule for `task.created` with the action `new_conversation` to `watcher-config.json`. An existing `watcher-config.json` stays as it is unless you pass `--force`.
+
 ### Wake a Codex Desktop thread
 
 Run `cyberdyne codex bind <taskId>` in the target Codex conversation **before** submitting review or asking for input. The command reads `CODEX_THREAD_ID` and the nearest `.mcp.json`. From another shell, pass the Desktop thread UUID explicitly.

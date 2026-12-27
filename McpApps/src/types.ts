@@ -1,7 +1,6 @@
 export interface TaskLeaseInfo {
   holder: string;
   agentKey?: string | null;
-  token?: string | null;
   acquiredAt?: string;
   expiresAt: string;
   isExpired: boolean;

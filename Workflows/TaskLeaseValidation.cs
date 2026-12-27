@@ -1,4 +1,5 @@
 using System.Globalization;
+using Cyberdyne.Mcp;
 using Cyberdyne.Storage;
 
 namespace Cyberdyne.Workflows;
@@ -57,6 +58,13 @@ internal static class TaskLeaseValidation
 
         return cleaned;
     }
+
+    public static IReadOnlyList<string> NormalizeHarnesses(IReadOnlyList<string>? harnesses) =>
+        (harnesses ?? [])
+            .Select(name => HarnessIdentity.NormalizeName(name)
+                ?? throw new ArgumentException($"Harness name '{name}' is invalid."))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
     public static string NormalizeTaskId(string taskId)
     {

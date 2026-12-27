@@ -221,9 +221,9 @@ public sealed class RulesEngineTests
                   "WorkflowName": "task.review.accept",
                   "Rules": [
                     {
-                      "RuleName": "DesignRequiresHumanSignOff",
-                      "ErrorMessage": "Design tasks require human sign-off.",
-                      "Expression": "!(caller.Channel == \"mcp\" && task.HasAttachmentRole(\"design\"))"
+                      "RuleName": "ApprovalNeedsABranch",
+                      "ErrorMessage": "Bind a branch before approval.",
+                      "Expression": "caller.Channel == \"ui\" && !string.IsNullOrWhiteSpace(task.Branch)"
                     }
                   ]
                 }
@@ -286,7 +286,7 @@ public sealed class RulesEngineTests
             CancellationToken.None,
             testsRun: "Rendered PNG");
 
-        // MCP accept -> blocked by DesignRequiresHumanSignOff
+        // An agent cannot accept at all. The widget button is the user, and it obeys the same rules as the web UI.
         var acceptEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TaskWorkflowTools.task_review(
                 created.TaskId,
@@ -295,7 +295,10 @@ public sealed class RulesEngineTests
                 tasks,
                 mcpContext,
                 CancellationToken.None));
-        Assert.Contains("Design tasks require human sign-off", acceptEx.Message, StringComparison.Ordinal);
+        Assert.Contains("Only the user can approve", acceptEx.Message, StringComparison.Ordinal);
+        var widgetEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            McpAppUiTools.ui_task_action(created.TaskId, " Approve ", tasks, mcpContext, CancellationToken.None));
+        Assert.Contains("Bind a branch before approval", widgetEx.Message, StringComparison.Ordinal);
 
         // MCP reject -> still allowed
         await TaskWorkflowTools.task_review(
