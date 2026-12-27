@@ -98,6 +98,68 @@ public sealed class WorkflowsTests
     }
 
     [Fact]
+    public async Task ChildTask_TakesTheRoleAndReviewSettingOfItsProject()
+    {
+        using var temp = TestDataRoot.Create();
+        var store = temp.CreateTaskLeaseStore();
+        var project = await store.CreateTaskAsync("cyberdyne", "Project", "", reviewSetting: "agent", childRole: "coder", requestedByUser: true);
+        Assert.Null(project.RequiredAgentKey);
+
+        var child = await store.CreateTaskAsync("cyberdyne", "Child", "", parentTaskId: project.TaskId);
+        Assert.Equal((project.TaskId, "coder", TaskReviewSettings.Agent), (child.ParentTaskId, child.RequiredAgentKey, child.ReviewSetting));
+        var variant = await store.CreateTaskAsync(
+            "cyberdyne", "Variant", "", requiredAgentKey: "reviewer-security", parentTaskId: project.TaskId, reviewSetting: "Human");
+        Assert.Equal(("reviewer-security", TaskReviewSettings.Human), (variant.RequiredAgentKey, variant.ReviewSetting));
+
+        Assert.Equal(2, (await store.ListTasksAsync("cyberdyne", parentTaskId: project.TaskId)).Count);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CreateTaskAsync("cyberdyne", "Lost", "", parentTaskId: "no-such-task"));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("agent")]
+    public async Task OnlyTheUserCanRelaxTheReviewSetting(string setting)
+    {
+        using var temp = TestDataRoot.Create();
+        var store = temp.CreateTaskLeaseStore();
+        var project = await store.CreateTaskAsync("cyberdyne", "Project", "");
+        Assert.Equal(TaskReviewSettings.Human, project.ReviewSetting);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CreateTaskAsync("cyberdyne", "Relaxed", "", parentTaskId: project.TaskId, reviewSetting: setting));
+        Assert.Contains("Only the user can relax the review setting", refused.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateTaskAsync("cyberdyne", "Typo", "", reviewSetting: "nobody"));
+    }
+
+    [Fact]
+    public async Task ClaimTask_WaitsForTheTasksThatItDependsOn()
+    {
+        using var temp = TestDataRoot.Create();
+        var store = temp.CreateTaskLeaseStore();
+        var project = await store.CreateTaskAsync("cyberdyne", "Project", "");
+        var first = await store.CreateTaskAsync("cyberdyne", "First", "");
+        var dropped = await store.CreateTaskAsync("cyberdyne", "Dropped", "");
+        var second = await store.CreateTaskAsync("cyberdyne", "Second", "", dependsOn: [first.TaskId, dropped.TaskId, first.TaskId]);
+        Assert.Equal([first.TaskId, dropped.TaskId], second.DependsOn);
+
+        await store.DeleteTaskAsync("cyberdyne", dropped.TaskId);
+        var claim = await store.ClaimTaskAsync("cyberdyne", first.TaskId, "session-1");
+        await store.SubmitForReviewAsync("cyberdyne", first.TaskId, claim.LeaseToken!, "Done.");
+        await store.ReviewTaskAsync("cyberdyne", first.TaskId, "ui", accept: true);
+
+        // Approved is not enough: the work is not merged yet.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => store.ClaimTaskAsync("cyberdyne", second.TaskId, "session-2"));
+        Assert.Equal($"Task '{second.TaskId}' waits for '{first.TaskId}' to be completed.", refused.Message);
+
+        await store.CompleteTaskAsync("cyberdyne", first.TaskId, "ui");
+        Assert.Equal(TaskLeaseStates.InProgress, (await store.ClaimTaskAsync("cyberdyne", second.TaskId, "session-2")).State);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CreateTaskAsync("cyberdyne", "Lost", "", dependsOn: ["no-such-task"]));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.CreateTaskAsync("cyberdyne", "Circle", "", parentTaskId: project.TaskId, dependsOn: [project.TaskId]));
+    }
+
+    [Fact]
     public async Task TasksFromBeforeHarnessRouting_StayOpenToAnyHarness()
     {
         using var temp = TestDataRoot.Create();
@@ -108,12 +170,17 @@ public sealed class WorkflowsTests
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText =
-                "alter table agent_tasks drop column allowed_harnesses; alter table agent_tasks drop column suggested_model;";
+                string.Concat(((string[])["allowed_harnesses", "suggested_model", "parent_task_id", "depends_on", "review_setting", "child_role"])
+                    .Select(column => $"alter table agent_tasks drop column {column};"));
             await command.ExecuteNonQueryAsync();
         }
 
         var store = temp.CreateTaskLeaseStore();
-        Assert.Empty((await store.GetTaskAsync("cyberdyne", task.TaskId))!.AllowedHarnesses);
+        var old = (await store.GetTaskAsync("cyberdyne", task.TaskId))!;
+        Assert.Empty(old.AllowedHarnesses);
+        Assert.Empty(old.DependsOn);
+        Assert.Null(old.ParentTaskId);
+        Assert.Equal(TaskReviewSettings.Human, old.ReviewSetting);
         var claim = await store.ClaimTaskAsync(new ClaimTaskRequest("cyberdyne", task.TaskId, "session-1", Harness: "claude-code"));
         Assert.Equal(TaskLeaseStates.InProgress, claim.State);
     }
