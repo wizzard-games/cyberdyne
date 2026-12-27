@@ -27,57 +27,23 @@ public sealed class WorkspaceSkillsService(
     KnowledgeIndexService knowledge,
     KnowledgeTransclusionService? transclusion = null)
 {
-    /// <summary>
-    /// The built-in entry skill. It is served only when no kb skill is named <c>cyberdyne</c>, so a workspace or the
-    /// Global kb can replace it.
-    /// </summary>
-    public static readonly McpServerSkillPackage DefaultEntrySkill = McpServerSkillPackage.Create(
-        [McpServerSkillFile.FromText(SkillsProtocol.SkillFileName, DefaultEntrySkillMarkdown, mimeType: null)],
-        options: null);
-
-    private const string DefaultEntrySkillMarkdown =
-        """
-        ---
-        name: cyberdyne
-        description: Start here in a Cyberdyne workspace. Says how to find the work and how to write a Knowledge doc. Use at the start of work in a repo that has a cyberdyne MCP server, and before you write to the kb.
-        ---
-        # Cyberdyne
-
-        Cyberdyne holds this workspace's Knowledge (Markdown docs) and its Tasks, over the `cyberdyne` MCP server.
-
-        ## Start
-
-        1. Call `workspace_index`. It shows the workspace, its resources, and what waits on the user.
-        2. Read only the resources your task needs. A doc at `/wiki/notes.md` is `cyberdyne://knowledge/concepts/<libraryKey>/wiki/notes`.
-        3. Load another skill from this server when its description fits your task.
-
-        ## Write a doc
-
-        - Write with `knowledge_write` or `knowledge_patch`. Check a draft with `knowledge_validate`.
-        - Start with frontmatter: `type`, `title`, `description`.
-        - Link with a path from the kb root: `[Notes](/wiki/notes.md)`.
-        - Put one concept in one file.
-
-        This is the built-in default. A skill named `cyberdyne` in the workspace or Global kb replaces it.
-
-        """;
-
     public async Task<IReadOnlyList<McpServerSkillPackage>> LoadPackagesAsync(
         WorkspaceRecord workspace,
-        CancellationToken cancellationToken = default)
-    {
-        var packages = (await LoadKbSkillsAsync(workspace, cancellationToken)).Select(skill => skill.Package).ToList();
+        CancellationToken cancellationToken = default) =>
+        (await LoadSkillsAsync(workspace, cancellationToken)).Select(skill => skill.Package).ToArray();
 
-        // After the kb skills, so a kb skill named cyberdyne (and so the same URI) wins.
-        if (!packages.Any(package => package.Skill.ProtocolSkill?.Uri == DefaultEntrySkill.Skill.ProtocolSkill?.Uri))
-        {
-            packages.Add(DefaultEntrySkill);
-        }
-
-        return packages
-            .OrderBy(p => p.Skill.ProtocolSkill?.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// Loads the one skill that is served for each name: the workspace's own, else the Global one, else the built-in one.
+    /// </summary>
+    public async Task<IReadOnlyList<ServedSkill>> LoadSkillsAsync(
+        WorkspaceRecord workspace,
+        CancellationToken cancellationToken = default) =>
+        (await LoadKbSkillsAsync(workspace, cancellationToken))
+            .Select(skill => skill.Served)
+            .Concat(BuiltInSkills.All)
+            .DistinctBy(skill => skill.Name, StringComparer.Ordinal)
+            .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-    }
 
     /// <summary>The kb skills that are served, so the UI never shows one that another overrides.</summary>
     public async Task<IReadOnlyList<WorkspaceSkillSummary>> ListSkillSummariesAsync(
@@ -85,12 +51,12 @@ public sealed class WorkspaceSkillsService(
         CancellationToken cancellationToken = default) =>
         (await LoadKbSkillsAsync(workspace, cancellationToken))
             .Select(skill => new WorkspaceSkillSummary(
-                skill.Package.Skill.ProtocolSkill!.Name!,
+                skill.Served.Name,
                 string.IsNullOrWhiteSpace(skill.Record.Description) ? null : skill.Record.Description,
                 skill.Record.ConceptId,
                 skill.Record.LibraryKey,
                 skill.Record.Path,
-                skill.Package.Skill.ProtocolSkill.Uri))
+                skill.Served.Package.Skill.ProtocolSkill!.Uri))
             .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -98,14 +64,14 @@ public sealed class WorkspaceSkillsService(
     /// Loads one skill for each name. The workspace's libraries come first, in their configured order, and the
     /// Global kb last, so a workspace skill always overrides a Global one (decision 0003).
     /// </summary>
-    private async Task<IReadOnlyList<(KnowledgeSkillRecord Record, McpServerSkillPackage Package)>> LoadKbSkillsAsync(
+    private async Task<IReadOnlyList<(KnowledgeSkillRecord Record, ServedSkill Served)>> LoadKbSkillsAsync(
         WorkspaceRecord workspace,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workspace);
 
         var records = await knowledge.ListSkillsAsync(workspace, cancellationToken);
-        var skills = new List<(KnowledgeSkillRecord, McpServerSkillPackage)>();
+        var skills = new List<(KnowledgeSkillRecord, ServedSkill)>();
         var seenUris = new HashSet<string>(StringComparer.Ordinal);
 
         var roots = WorkspaceKnowledgeRoots.Resolve(workspace, knowledge.GlobalKbRoot)
@@ -131,11 +97,11 @@ public sealed class WorkspaceSkillsService(
 
             try
             {
-                var package = await BuildSkillPackageAsync(workspace, record, fullPath, skillDir, cancellationToken);
-                var uri = package.Skill.ProtocolSkill?.Uri;
+                var served = await BuildSkillAsync(workspace, record, fullPath, skillDir, cancellationToken);
+                var uri = served.Package.Skill.ProtocolSkill?.Uri;
                 if (!string.IsNullOrWhiteSpace(uri) && seenUris.Add(uri))
                 {
-                    skills.Add((record, package));
+                    skills.Add((record, served));
                 }
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
@@ -228,22 +194,17 @@ public sealed class WorkspaceSkillsService(
             return await next(request, cancellationToken);
         };
 
-    private async Task<McpServerSkillPackage> BuildSkillPackageAsync(
+    private async Task<ServedSkill> BuildSkillAsync(
         WorkspaceRecord workspace,
         KnowledgeSkillRecord record,
         string skillFilePath,
         string skillDir,
         CancellationToken cancellationToken)
     {
-        if (transclusion is null)
-        {
-            return McpServerSkillPackage.CreateFromDirectory(skillDir);
-        }
-
         var rawSkill = await File.ReadAllTextAsync(skillFilePath, cancellationToken);
-        if (!KnowledgeTransclusionService.ContainsEmbedSyntax(rawSkill))
+        if (transclusion is null || !KnowledgeTransclusionService.ContainsEmbedSyntax(rawSkill))
         {
-            return McpServerSkillPackage.CreateFromDirectory(skillDir);
+            return new ServedSkill(McpServerSkillPackage.CreateFromDirectory(skillDir), rawSkill);
         }
 
         var expandedSkill = await transclusion.ExpandAsync(
@@ -274,7 +235,7 @@ public sealed class WorkspaceSkillsService(
             });
         }
 
-        return McpServerSkillPackage.Create(files, options: null);
+        return new ServedSkill(McpServerSkillPackage.Create(files, options: null), expandedSkill);
     }
 
     private static async Task<WorkspaceRecord?> ResolveWorkspaceAsync(

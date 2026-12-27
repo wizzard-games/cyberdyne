@@ -90,6 +90,11 @@ public sealed partial class TaskLeaseStore(
             ? null
             : await ReadTaskRowAsync(connection, tx, workspaceKey, parentTaskId, now, cancellationToken)
                 ?? throw new InvalidOperationException($"Parent Task '{parentTaskId}' was not found.");
+        if (parent?.ParentTaskId is { } project)
+        {
+            throw new InvalidOperationException($"Task '{parentTaskId}' belongs to project '{project}', so it cannot have child Tasks. Use '{project}' as the parent.");
+        }
+
         requiredAgentKey ??= parent?.ChildRole;
         var defaultReview = parent?.ReviewSetting ?? TaskReviewSettings.Human;
         reviewSetting = TaskLeaseValidation.Clean(reviewSetting) is { } requested

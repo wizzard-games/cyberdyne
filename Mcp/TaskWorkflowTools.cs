@@ -30,6 +30,7 @@ public sealed class TaskWorkflowTools
             catch (Exception exception) when (
                 exception is ArgumentException or InvalidOperationException
                 && (request.Params?.Name?.StartsWith("task_", StringComparison.Ordinal) == true
+                    || request.Params?.Name?.StartsWith("project_", StringComparison.Ordinal) == true
                     || request.Params?.Name?.StartsWith("ui_task_", StringComparison.Ordinal) == true))
             {
                 throw new McpException(exception.Message, exception);
