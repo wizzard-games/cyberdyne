@@ -107,7 +107,7 @@ public sealed class TaskWorkflowTools
 
     [McpServerTool(ReadOnly = true)]
     [McpAppUi(ResourceUri = McpAppAssets.TaskAppUri)]
-    [Description("Returns full details for a single task including lease status, bound worktree/branch, review packet, and event audit history. Renders interactively in MCP App hosts.")]
+    [Description("Returns full details for a single task including lease status, bound worktree/branch, review packet, handoff note, and event audit history. Renders interactively in MCP App hosts.")]
     public static async Task<CallToolResult> task_get(
         string taskId,
         TaskLeaseStore tasks,
@@ -157,7 +157,7 @@ public sealed class TaskWorkflowTools
     }
 
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Renews an active task lease and optionally updates its bound worktree path, branch, or HEAD SHA.")]
+    [Description("Renews an active task lease and optionally updates its bound worktree path, branch, HEAD SHA, or handoff note.")]
     public static async Task<string> task_lease_renew(
         string taskId,
         string leaseToken,
@@ -167,7 +167,8 @@ public sealed class TaskWorkflowTools
         int? ttlSeconds = null,
         string? worktreePath = null,
         string? branch = null,
-        string? headSha = null)
+        string? headSha = null,
+        [Description("Optional. A Markdown note for the next session: what is done, decisions, approaches you dropped and why, and the next step. It replaces the whole current note, so include what still holds. Leave it out to keep the current note. At most 8000 characters.")] string? handoffNote = null)
     {
         var result = await tasks.RenewLeaseAsync(
             workspaceContext.GetWorkspaceKey(),
@@ -177,6 +178,7 @@ public sealed class TaskWorkflowTools
             worktreePath,
             branch,
             headSha,
+            handoffNote,
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }
@@ -190,7 +192,8 @@ public sealed class TaskWorkflowTools
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
         string? reason = null,
-        string? actorId = null)
+        string? actorId = null,
+        [Description("Optional. A Markdown note for the next session: what is done, decisions, approaches you dropped and why, and the next step. It replaces the whole current note, so include what still holds. Leave it out to keep the current note. At most 8000 characters.")] string? handoffNote = null)
     {
         var result = await TaskActionDispatcher.ReleaseLeaseAsync(
             tasks,
@@ -200,6 +203,7 @@ public sealed class TaskWorkflowTools
             reason,
             force: false,
             actorId,
+            handoffNote,
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }
@@ -219,6 +223,7 @@ public sealed class TaskWorkflowTools
         string[]? artifacts = null,
         string? worktreePath = null,
         string? branch = null,
+        [Description("Optional. A Markdown note for the next session: what is done, decisions, approaches you dropped and why, and the next step. It replaces the whole current note, so include what still holds. Leave it out to keep the current note. At most 8000 characters.")] string? handoffNote = null,
         McpServer? server = null)
     {
         var workspaceKey = workspaceContext.GetWorkspaceKey();
@@ -259,6 +264,7 @@ public sealed class TaskWorkflowTools
             artifacts,
             worktreePath,
             branch,
+            handoffNote,
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }

@@ -26,6 +26,9 @@ public sealed partial class TaskLeaseStore(
     /// <summary>Higher than the cap on a board list: a child Task left out would look like finished work.</summary>
     public const int MaxChildTasks = 1000;
 
+    /// <summary>Each pickup returns the whole note, so it must stay short.</summary>
+    public const int MaxHandoffNoteLength = 8000;
+
     private const string DbFileName = "workflow.sqlite";
 
     private readonly string _dataRoot = options.DataRoot;
@@ -362,11 +365,13 @@ public sealed partial class TaskLeaseStore(
         string? worktreePath = null,
         string? branch = null,
         string? headSha = null,
+        string? handoffNote = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
         taskId = TaskLeaseValidation.RequireText(taskId, "Task id is required.");
         leaseToken = TaskLeaseValidation.RequireText(leaseToken, "Lease token is required.");
+        handoffNote = TaskLeaseValidation.NormalizeHandoffNote(handoffNote);
         var ttl = TaskLeaseValidation.ClampTtl(ttlSeconds);
         var now = _timeProvider.GetUtcNow();
         var expiresAt = now.AddSeconds(ttl);
@@ -401,6 +406,7 @@ public sealed partial class TaskLeaseStore(
                 worktree_path = $worktree_path,
                 branch = $branch,
                 head_sha = $head_sha,
+                handoff_note = coalesce($handoff_note, handoff_note),
                 updated_at = $now
             where workspace_key = $workspace_key
               and task_id = $task_id
@@ -411,6 +417,7 @@ public sealed partial class TaskLeaseStore(
         update.Parameters.AddWithValue("$worktree_path", (object?)effectiveWorktreePath ?? DBNull.Value);
         update.Parameters.AddWithValue("$branch", (object?)effectiveBranch ?? DBNull.Value);
         update.Parameters.AddWithValue("$head_sha", (object?)effectiveHeadSha ?? DBNull.Value);
+        update.Parameters.AddWithValue("$handoff_note", (object?)handoffNote ?? DBNull.Value);
         update.Parameters.AddWithValue("$now", now.ToString("O"));
         update.Parameters.AddWithValue("$workspace_key", workspaceKey);
         update.Parameters.AddWithValue("$task_id", taskId);
@@ -437,7 +444,8 @@ public sealed partial class TaskLeaseStore(
                 expiresAt = expiresAt.ToString("O"),
                 worktreePath = effectiveWorktreePath,
                 branch = effectiveBranch,
-                headSha = effectiveHeadSha
+                headSha = effectiveHeadSha,
+                handoffNoteWritten = handoffNote is not null
             }, CyberdyneJson.Indented),
             now,
             cancellationToken);
@@ -460,10 +468,12 @@ public sealed partial class TaskLeaseStore(
         string? reason = null,
         bool force = false,
         string? actorId = null,
+        string? handoffNote = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
         taskId = TaskLeaseValidation.RequireText(taskId, "Task id is required.");
+        handoffNote = TaskLeaseValidation.NormalizeHandoffNote(handoffNote);
         var now = _timeProvider.GetUtcNow();
 
         await using var connection = await OpenForWriteAsync(workspaceKey, cancellationToken);
@@ -485,6 +495,12 @@ public sealed partial class TaskLeaseStore(
             }
         }
 
+        // An expired lease can still be released, but only a live one can write the note.
+        if (handoffNote is not null)
+        {
+            TaskLeaseValidation.RequireActiveLease(existing, leaseToken ?? "");
+        }
+
         var nextState = !string.IsNullOrWhiteSpace(existing.Review?.Feedback)
             ? TaskLeaseStates.ChangesRequested
             : TaskLeaseStates.Open;
@@ -499,6 +515,7 @@ public sealed partial class TaskLeaseStore(
                   lease_token = null,
                   lease_acquired_at = null,
                   lease_expires_at = null,
+                  handoff_note = coalesce($handoff_note, handoff_note),
                   updated_at = $now
               where workspace_key = $workspace_key
                 and task_id = $task_id
@@ -511,6 +528,7 @@ public sealed partial class TaskLeaseStore(
                   lease_token = null,
                   lease_acquired_at = null,
                   lease_expires_at = null,
+                  handoff_note = coalesce($handoff_note, handoff_note),
                   updated_at = $now
               where workspace_key = $workspace_key
                 and task_id = $task_id
@@ -518,6 +536,7 @@ public sealed partial class TaskLeaseStore(
                 and lease_token = $lease_token;
               """;
         update.Parameters.AddWithValue("$to_state", nextState);
+        update.Parameters.AddWithValue("$handoff_note", (object?)handoffNote ?? DBNull.Value);
         update.Parameters.AddWithValue("$now", now.ToString("O"));
         update.Parameters.AddWithValue("$workspace_key", workspaceKey);
         update.Parameters.AddWithValue("$task_id", taskId);
@@ -541,7 +560,9 @@ public sealed partial class TaskLeaseStore(
             existing.Lease?.AgentKey,
             existing.State,
             nextState,
-            JsonSerializer.SerializeToElement(new { reason = TaskLeaseValidation.Clean(reason), force }, CyberdyneJson.Indented),
+            JsonSerializer.SerializeToElement(
+                new { reason = TaskLeaseValidation.Clean(reason), force, handoffNoteWritten = handoffNote is not null },
+                CyberdyneJson.Indented),
             now,
             cancellationToken);
 
@@ -565,6 +586,7 @@ public sealed partial class TaskLeaseStore(
         IReadOnlyList<string>? artifacts = null,
         string? worktreePath = null,
         string? branch = null,
+        string? handoffNote = null,
         CancellationToken cancellationToken = default) =>
         SubmitForReviewAsync(
             new SubmitReviewRequest(
@@ -577,7 +599,8 @@ public sealed partial class TaskLeaseStore(
                 testsRun,
                 artifacts,
                 worktreePath,
-                branch),
+                branch,
+                handoffNote),
             cancellationToken);
 
     public async Task<TaskActionResult> SubmitForReviewAsync(
@@ -594,6 +617,7 @@ public sealed partial class TaskLeaseStore(
         var normalizedWorktreePath = TaskLeaseValidation.NormalizeOptionalPath(request.WorktreePath);
         var normalizedBranch = TaskLeaseValidation.Clean(request.Branch);
         var normalizedHeadSha = TaskLeaseValidation.Clean(request.HeadSha);
+        var handoffNote = TaskLeaseValidation.NormalizeHandoffNote(request.HandoffNote);
 
         await using var connection = await OpenForWriteAsync(workspaceKey, cancellationToken);
 
@@ -654,6 +678,7 @@ public sealed partial class TaskLeaseStore(
                 review_evidence_json = $review_evidence_json,
                 review_feedback = null,
                 reviewed_by = null,
+                handoff_note = coalesce($handoff_note, handoff_note),
                 updated_at = $now
             where workspace_key = $workspace_key
               and task_id = $task_id
@@ -664,6 +689,7 @@ public sealed partial class TaskLeaseStore(
         update.Parameters.AddWithValue("$worktree_path", (object?)effectiveWorktreePath ?? DBNull.Value);
         update.Parameters.AddWithValue("$branch", (object?)effectiveBranch ?? DBNull.Value);
         update.Parameters.AddWithValue("$head_sha", (object?)effectiveHeadSha ?? DBNull.Value);
+        update.Parameters.AddWithValue("$handoff_note", (object?)handoffNote ?? DBNull.Value);
         update.Parameters.AddWithValue("$review_summary", summary);
         update.Parameters.AddWithValue("$review_evidence_json", JsonSerializer.Serialize(evidence, CyberdyneJson.Indented));
         update.Parameters.AddWithValue("$now", now.ToString("O"));
@@ -692,7 +718,8 @@ public sealed partial class TaskLeaseStore(
                 worktreePath = effectiveWorktreePath,
                 branch = effectiveBranch,
                 headSha = effectiveHeadSha,
-                evidence
+                evidence,
+                handoffNoteWritten = handoffNote is not null
             }, CyberdyneJson.Indented),
             now,
             cancellationToken);
@@ -959,7 +986,7 @@ public sealed partial class TaskLeaseStore(
                    worktree_path, branch, base_sha, head_sha,
                    review_summary, review_evidence_json, review_feedback, reviewed_by,
                    created_at, updated_at, allowed_harnesses, suggested_model,
-                   parent_task_id, depends_on, review_setting, child_role
+                   parent_task_id, depends_on, review_setting, child_role, handoff_note
             from agent_tasks
             where workspace_key = $workspace_key
               and ($state is null or state = $state)
@@ -1166,7 +1193,7 @@ public sealed partial class TaskLeaseStore(
                    worktree_path, branch, base_sha, head_sha,
                    review_summary, review_evidence_json, review_feedback, reviewed_by,
                    created_at, updated_at, allowed_harnesses, suggested_model,
-                   parent_task_id, depends_on, review_setting, child_role
+                   parent_task_id, depends_on, review_setting, child_role, handoff_note
             from agent_tasks
             where workspace_key = $workspace_key and task_id = $task_id
             limit 1;
@@ -1257,7 +1284,8 @@ public sealed partial class TaskLeaseStore(
             ParentTaskId = reader.IsDBNull(23) ? null : reader.GetString(23),
             DependsOn = reader.IsDBNull(24) ? [] : reader.GetString(24).Split(','),
             ReviewSetting = reader.GetString(25),
-            ChildRole = reader.IsDBNull(26) ? null : reader.GetString(26)
+            ChildRole = reader.IsDBNull(26) ? null : reader.GetString(26),
+            HandoffNoteText = reader.IsDBNull(27) ? null : reader.GetString(27)
         };
     }
 
@@ -1471,6 +1499,7 @@ public sealed partial class TaskLeaseStore(
                 depends_on text null,
                 review_setting text not null default 'human',
                 child_role text null,
+                handoff_note text null,
                 primary key (workspace_key, task_id)
             );
             create table if not exists agent_task_events (
@@ -1531,6 +1560,7 @@ public sealed partial class TaskLeaseStore(
         await AddColumnIfMissingAsync(connection, "agent_tasks", "depends_on", "text null", cancellationToken);
         await AddColumnIfMissingAsync(connection, "agent_tasks", "review_setting", "text not null default 'human'", cancellationToken);
         await AddColumnIfMissingAsync(connection, "agent_tasks", "child_role", "text null", cancellationToken);
+        await AddColumnIfMissingAsync(connection, "agent_tasks", "handoff_note", "text null", cancellationToken);
     }
 
     private static async Task AddColumnIfMissingAsync(

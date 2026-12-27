@@ -43,6 +43,16 @@ internal static class TaskLeaseValidation
     public static string? Clean(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    /// <summary>Returns null for a blank note, which keeps the one that the Task has.</summary>
+    public static string? NormalizeHandoffNote(string? note)
+    {
+        var cleaned = Clean(note);
+        return cleaned is null || cleaned.Length <= TaskLeaseStore.MaxHandoffNoteLength
+            ? cleaned
+            : throw new ArgumentException(
+                $"The handoff note is {cleaned.Length} characters, over the limit of {TaskLeaseStore.MaxHandoffNoteLength}. Keep only what the next session needs.");
+    }
+
     public static string? NormalizeOptionalAgentKey(string? agentKey)
     {
         var cleaned = Clean(agentKey);

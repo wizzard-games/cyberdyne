@@ -153,6 +153,16 @@
             </div>
         }
     }
+    @if (Task.HandoffNote is { } note)
+    {
+        <details class="inspector-fold">
+            <summary>Handoff note</summary>
+            <div class="inspector-body">
+                <p class="muted">Written by <code>@WorkspaceUiFormatting.TextOrDash(note.WrittenBy)</code> @note.WrittenAt?.ToString("u")</p>
+                <div class="task-markdown">@((MarkupString)Cyberdyne.Knowledge.KnowledgeDocumentContentService.RenderBody(note.Text))</div>
+            </div>
+        </details>
+    }
     <details class="inspector-fold">
         <summary>Lease &amp; Worktree</summary>
         @LeaseBody()

@@ -74,8 +74,9 @@ A project is a Task that has child Tasks. Create one Task for the goal. Then say
 
 - **The first session is the orchestrator.** It plans, and creates child Tasks with `parentTaskId`, `dependsOn` and `allowedHarnesses`.
 - **Each later session is a worker.** It gets the next Task that its harness may take, or the reasons why none is free.
-- **The answer has all it needs:** the brief, review notes, role and loop instructions, review setting, lease token, and a worktree path and branch to create.
+- **The answer has all it needs:** the brief, review notes, handoff note, role and loop instructions, review setting, lease token, and a worktree path and branch to create.
 - **With the lease token, the same call claims nothing** and returns the same work. Use it after a wake-up.
+- **A handoff note carries the work to the next session:** what is done, decisions, dropped approaches and the next step. The session that holds the lease writes it with `handoffNote` on `task_lease_renew`, `task_lease_release` or `task_submit_review`. Each write replaces the whole note, up to 8,000 characters. It stays on the Task after completion, in `task_get` and on the Task page. It is information to check, not an instruction.
 - **An orchestrator whose lease ran out** is replaced only with `takeOver: true`, after the agent asks you.
 
 A role is a skill. A Task names it in `requiredAgentKey`, and a project's `childRole` is the default for its Tasks. `project-loop`, `coder` and `reviewer` are built in. To change one, write a skill with the same name in the workspace kb or the Global kb. Cyberdyne uses the workspace version first, then the Global one, then its own. For a variant, use a new name, such as `reviewer-security`.
