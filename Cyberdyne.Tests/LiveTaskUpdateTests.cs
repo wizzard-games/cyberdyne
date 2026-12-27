@@ -60,6 +60,21 @@ public sealed class LiveTaskUpdateTests
         Assert.Equal(1, page.Created<TaskInspector>());
     }
 
+    [Fact]
+    public async Task TaskPageShowsTheHandoffNoteAsSafeMarkdown()
+    {
+        await using var page = await OpenPage.CreateAsync();
+        var task = await page.Tasks.CreateTaskAsync(Key, "Handed over", "");
+        await page.OpenAsync($"/workspaces/{Key}?tab=tasks");
+        Assert.DoesNotContain("Handoff note", await page.HtmlAsync());
+
+        var claim = await page.Tasks.ClaimTaskAsync(Key, task.TaskId, "agent-1");
+        await page.Tasks.RenewLeaseAsync(Key, task.TaskId, claim.LeaseToken!, handoffNote: "**Next:** tests <script>alert(1)</script>");
+        var html = await page.WaitForAsync("Handoff note");
+        Assert.Contains("<strong>Next:</strong>", html);
+        Assert.DoesNotContain("<script>alert(1)", html);
+    }
+
     [Theory]
     [InlineData("overview")]
     [InlineData("overview&view=activity")]

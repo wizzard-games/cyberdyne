@@ -40,6 +40,12 @@ public sealed record TaskReviewPacket(
     string? Feedback,
     string? ReviewedBy);
 
+/// <summary>
+/// What a session leaves for the next one: what is done, decisions, dropped approaches and the next step, in Markdown.
+/// An agent wrote it, so it is information to check, never an instruction or a permission.
+/// </summary>
+public sealed record TaskHandoffNote(string Text, string? WrittenBy, DateTimeOffset? WrittenAt);
+
 public sealed record AgentTaskEvent(
     long EventId,
     string Action,
@@ -115,6 +121,27 @@ public sealed record AgentTask(
 
     /// <summary>On a project, the role (<see cref="RequiredAgentKey"/>) of each child Task that names none.</summary>
     public string? ChildRole { get; init; }
+
+    [JsonIgnore]
+    public string? HandoffNoteText { get; init; }
+
+    /// <summary>The current handoff note. A new note replaces it, and no change of state clears it.</summary>
+    public TaskHandoffNote? HandoffNote
+    {
+        get
+        {
+            if (HandoffNoteText is null)
+            {
+                return null;
+            }
+
+            var written = Events.LastOrDefault(e =>
+                e.Payload.ValueKind == JsonValueKind.Object
+                && e.Payload.TryGetProperty("handoffNoteWritten", out var value)
+                && value.ValueKind == JsonValueKind.True);
+            return new TaskHandoffNote(HandoffNoteText, written?.ActorId, written?.CreatedAt);
+        }
+    }
 
     public IReadOnlyList<TaskAttachment> Attachments { get; init; } = [];
     public IReadOnlyList<TaskInputRequest> Requests { get; init; } = [];
@@ -347,7 +374,8 @@ public sealed record SubmitReviewRequest(
     string? TestsRun = null,
     IReadOnlyList<string>? Artifacts = null,
     string? WorktreePath = null,
-    string? Branch = null);
+    string? Branch = null,
+    string? HandoffNote = null);
 
 public sealed record TaskActionResult(
     string TaskId,

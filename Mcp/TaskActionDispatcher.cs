@@ -56,6 +56,7 @@ internal static class TaskActionDispatcher
         string? reason,
         bool force,
         string? actorId,
+        string? handoffNote,
         CancellationToken cancellationToken) =>
         tasks.ReleaseLeaseAsync(
             workspaceKey,
@@ -64,6 +65,7 @@ internal static class TaskActionDispatcher
             reason,
             force,
             actorId,
+            handoffNote,
             cancellationToken);
 
     public static Task<TaskInputRequest> AnswerInputRequestAsync(
@@ -105,7 +107,7 @@ internal static class TaskActionDispatcher
             "complete" => (await CompleteAsync(
                 tasks, workspaceKey, taskId, actorId, mergeCommit, note, cancellationToken)).Message,
             "release_lease" => (await ReleaseLeaseAsync(
-                tasks, workspaceKey, taskId, leaseToken: null, note ?? "Released from MCP UI", force: true, actorId, cancellationToken)).Message,
+                tasks, workspaceKey, taskId, leaseToken: null, note ?? "Released from MCP UI", force: true, actorId, handoffNote: null, cancellationToken)).Message,
             _ => throw new ArgumentException($"Unknown UI task action '{action}'.")
         };
     }
