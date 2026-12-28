@@ -7,10 +7,10 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "^2.0.4"
+    "@modelcontextprotocol/ext-apps": "^2.2.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
