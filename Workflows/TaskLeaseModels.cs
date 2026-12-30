@@ -114,8 +114,9 @@ public sealed record AgentTask(
     public IReadOnlyList<string> DependsOn { get; init; } = [];
 
     /// <summary>
-    /// Who reviews the Task (<see cref="TaskReviewSettings"/>). On a project it is also the default for its child
-    /// Tasks. No setting lets an agent approve yet.
+    /// Who reviews the Task (<see cref="TaskReviewSettings"/>). With <c>human</c>, only the user approves it. With
+    /// <c>agent</c>, the orchestrator of its project can. With <c>none</c>, <c>task_submit_review</c> approves it.
+    /// Designs always wait for the user.
     /// </summary>
     public string ReviewSetting { get; init; } = TaskReviewSettings.Human;
 
@@ -150,12 +151,51 @@ public sealed record AgentTask(
     public int OpenRequestCount => Requests.Count(r => r.IsOpen);
     public bool NeedsInput => OpenRequestCount > 0;
 
+    /// <summary>
+    /// Who asked for the Task (<see cref="TaskOrigins"/>). Null on a Task from before this was recorded.
+    /// Over MCP it is what the agent said, so it is a label and not proof.
+    /// </summary>
+    public string? Origin =>
+        Events.FirstOrDefault(e => e.Action == "task_create")?.Payload is { ValueKind: JsonValueKind.Object } payload
+        && payload.TryGetProperty("origin", out var value)
+            ? value.GetString()
+            : null;
+
+    /// <summary>The next submit approves the work. This is not the state <c>approved</c>, which means that the work is done.</summary>
+    public bool IsPreApproved =>
+        ReviewSetting == TaskReviewSettings.None && !HasDesigns;
+
+    /// <summary>The session that holds the lease on the project can approve the work.</summary>
+    public bool OrchestratorMayApprove =>
+        ParentTaskId is not null && ReviewSetting != TaskReviewSettings.Human && !HasDesigns;
+
+    [JsonIgnore]
+    public bool HasDesigns => Attachments.Any(a => a.Role == TaskAttachmentRoles.Design);
+
     public TaskAgent? CreatedBy => TaskAgent.FromEvent(Events.FirstOrDefault(e => e.Action == "task_create"));
 
     /// <summary>The last agent to claim the Task. It outlives the lease, until a release makes the Task open again.</summary>
     public TaskAgent? ClaimedBy => State == TaskLeaseStates.Open
         ? null
         : TaskAgent.FromEvent(Events.LastOrDefault(e => e.Action is "task_claim" or "lease_takeover"));
+}
+
+/// <summary>Who asked for a Task.</summary>
+public static class TaskOrigins
+{
+    /// <summary>The user asked for it, in the web UI or in a conversation with an agent.</summary>
+    public const string User = "user";
+
+    /// <summary>An agent raised it by itself.</summary>
+    public const string Agent = "agent";
+
+    public static string? Normalize(string? origin) => TaskLeaseValidation.Clean(origin)?.ToLowerInvariant() switch
+    {
+        null => null,
+        User => User,
+        Agent => Agent,
+        _ => throw new ArgumentException($"Origin '{origin!.Trim()}' is invalid. Use one of: {User}, {Agent}.")
+    };
 }
 
 /// <summary>Who reviews a Task, from the least strict to the strictest.</summary>
@@ -201,7 +241,10 @@ public sealed record AgentTaskSummary(
     IReadOnlyList<string>? AllowedHarnesses = null,
     string? SuggestedModel = null,
     string? ParentTaskId = null,
-    IReadOnlyList<string>? DependsOn = null)
+    IReadOnlyList<string>? DependsOn = null,
+    string? Origin = null,
+    bool PreApproved = false,
+    bool OrchestratorMayApprove = false)
 {
     public string Resource => TaskLeaseValidation.TaskResourceUri(TaskId);
 
@@ -225,7 +268,10 @@ public sealed record AgentTaskSummary(
             task.AllowedHarnesses,
             task.SuggestedModel,
             task.ParentTaskId,
-            task.DependsOn);
+            task.DependsOn,
+            task.Origin,
+            task.IsPreApproved,
+            task.OrchestratorMayApprove);
 }
 
 /// <summary>A lease without its token: holders get the token from <c>task_claim</c>, never from a list.</summary>
@@ -375,7 +421,8 @@ public sealed record SubmitReviewRequest(
     IReadOnlyList<string>? Artifacts = null,
     string? WorktreePath = null,
     string? Branch = null,
-    string? HandoffNote = null);
+    string? HandoffNote = null,
+    bool HoldForUser = false);
 
 public sealed record TaskActionResult(
     string TaskId,

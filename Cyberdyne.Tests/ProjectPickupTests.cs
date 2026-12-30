@@ -124,7 +124,7 @@ public sealed class ProjectPickupTests : IDisposable
 
         var waiting = await PickupAsync("codex", "shop");
         Assert.Equal("none", waiting.Position);
-        Assert.Contains("Task 'shop-a' waits for the user's review.", waiting.WaitsFor!);
+        Assert.Contains("Task 'shop-a' waits for the orchestrator's review.", waiting.WaitsFor!);
         Assert.Contains("Task 'shop-b' waits for 'shop-a' to be completed.", waiting.WaitsFor!);
 
         await _tasks.ReviewTaskAsync(Key, "shop-a", "ui", accept: false, "Handle an empty cart.");
@@ -198,7 +198,6 @@ public sealed class ProjectPickupTests : IDisposable
     }
 
     [Theory]
-    [InlineData("none")]
     [InlineData("agent")]
     [InlineData("human")]
     public async Task NoReviewSettingOrRoleText_LetsAnAgentApprove(string setting)
@@ -236,7 +235,7 @@ public sealed class ProjectPickupTests : IDisposable
         Assert.True(refused.IsError);
         Assert.Contains("only for claude-code, but this call came from codex", Text(refused), StringComparison.Ordinal);
 
-        var relaxed = await CallAsync(codex, "task_create", new() { ["title"] = "Mine", ["description"] = "", ["reviewSetting"] = "none" });
+        var relaxed = await CallAsync(codex, "task_create", new() { ["title"] = "Mine", ["description"] = "", ["origin"] = "agent", ["reviewSetting"] = "none" });
         Assert.True(relaxed.IsError);
         Assert.Contains("Only the user can relax", Text(relaxed), StringComparison.Ordinal);
     }

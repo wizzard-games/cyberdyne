@@ -116,9 +116,10 @@ public sealed class WorkflowsTests
     }
 
     [Theory]
-    [InlineData("none")]
-    [InlineData("agent")]
-    public async Task OnlyTheUserCanRelaxTheReviewSetting(string setting)
+    [InlineData("none", true)]
+    [InlineData("none", false)]
+    [InlineData("agent", false)]
+    public async Task OnlyTheUserCanRelaxTheReviewSetting(string setting, bool inProject)
     {
         using var temp = TestDataRoot.Create();
         var store = temp.CreateTaskLeaseStore();
@@ -126,7 +127,7 @@ public sealed class WorkflowsTests
         Assert.Equal(TaskReviewSettings.Human, project.ReviewSetting);
 
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            store.CreateTaskAsync("cyberdyne", "Relaxed", "", parentTaskId: project.TaskId, reviewSetting: setting));
+            store.CreateTaskAsync("cyberdyne", "Relaxed", "", parentTaskId: inProject ? project.TaskId : null, reviewSetting: setting));
         Assert.Contains("Only the user can relax the review setting", refused.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<ArgumentException>(() => store.CreateTaskAsync("cyberdyne", "Typo", "", reviewSetting: "nobody"));
     }

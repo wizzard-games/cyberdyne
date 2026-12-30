@@ -311,6 +311,14 @@ public sealed class RulesEngineTests
             note: "Adjust spacing.");
         var rejected = await tasks.GetTaskAsync("repo", created.TaskId);
         Assert.Equal(TaskLeaseStates.ChangesRequested, rejected!.State);
+
+        // A Task approved in advance still obeys the approval rules: a rule that refuses leaves it to the user.
+        var mine = await tasks.CreateTaskAsync("repo", "Mine", "", reviewSetting: "none", requestedByUser: true);
+        Assert.True(mine.IsPreApproved);
+        var mineClaim = await tasks.ClaimTaskAsync(new ClaimTaskRequest("repo", mine.TaskId, "codex:wt"));
+        await TaskWorkflowTools.task_submit_review(
+            mine.TaskId, mineClaim.LeaseToken!, "Done", tasks, mcpContext, CancellationToken.None, testsRun: "All");
+        Assert.Equal(TaskLeaseStates.AwaitingReview, (await tasks.GetTaskAsync("repo", mine.TaskId))!.State);
     }
 
     [Fact]

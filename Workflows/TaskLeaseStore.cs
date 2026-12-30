@@ -53,9 +53,11 @@ public sealed partial class TaskLeaseStore(
         string? reviewSetting = null,
         string? childRole = null,
         bool requestedByUser = false,
+        string? origin = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
+        origin = TaskOrigins.Normalize(origin);
         title = TaskLeaseValidation.RequireText(title, "Title is required.");
         actorId = TaskLeaseValidation.Clean(actorId);
         description = TaskLeaseValidation.Clean(description) ?? "";
@@ -99,7 +101,13 @@ public sealed partial class TaskLeaseStore(
         }
 
         requiredAgentKey ??= parent?.ChildRole;
-        var defaultReview = parent?.ReviewSetting ?? TaskReviewSettings.Human;
+        // The user signs off a Task that stands alone and the result of a project. The work inside a project is the orchestrator's to approve.
+        var defaultReview = parent switch
+        {
+            null => TaskReviewSettings.Human,
+            { ReviewSetting: TaskReviewSettings.None } => TaskReviewSettings.None,
+            _ => TaskReviewSettings.Agent
+        };
         reviewSetting = TaskLeaseValidation.Clean(reviewSetting) is { } requested
             ? TaskReviewSettings.Normalize(requested)
             : defaultReview;
@@ -167,7 +175,8 @@ public sealed partial class TaskLeaseStore(
                 parentTaskId,
                 dependsOn = dependencies,
                 reviewSetting,
-                childRole
+                childRole,
+                origin
             }, CyberdyneJson.Indented),
             now,
             cancellationToken);
@@ -587,6 +596,7 @@ public sealed partial class TaskLeaseStore(
         string? worktreePath = null,
         string? branch = null,
         string? handoffNote = null,
+        bool holdForUser = false,
         CancellationToken cancellationToken = default) =>
         SubmitForReviewAsync(
             new SubmitReviewRequest(
@@ -600,7 +610,8 @@ public sealed partial class TaskLeaseStore(
                 artifacts,
                 worktreePath,
                 branch,
-                handoffNote),
+                handoffNote,
+                holdForUser),
             cancellationToken);
 
     public async Task<TaskActionResult> SubmitForReviewAsync(
@@ -639,6 +650,8 @@ public sealed partial class TaskLeaseStore(
         var existing = await ReadTaskRowAsync(connection, tx, workspaceKey, taskId, now, cancellationToken)
             ?? throw new InvalidOperationException($"Task '{taskId}' was not found.");
         TaskLeaseValidation.RequireActiveLease(existing, leaseToken);
+        var approved = existing.IsPreApproved && !request.HoldForUser;
+        var toState = approved ? TaskLeaseStates.Approved : TaskLeaseStates.AwaitingReview;
 
         var effectiveWorktreePath = normalizedWorktreePath ?? existing.Worktree?.Path;
         var effectiveBranch = normalizedBranch ?? existing.Worktree?.Branch;
@@ -685,7 +698,7 @@ public sealed partial class TaskLeaseStore(
               and state = 'in_progress'
               and lease_token = $lease_token;
             """;
-        update.Parameters.AddWithValue("$to_state", TaskLeaseStates.AwaitingReview);
+        update.Parameters.AddWithValue("$to_state", toState);
         update.Parameters.AddWithValue("$worktree_path", (object?)effectiveWorktreePath ?? DBNull.Value);
         update.Parameters.AddWithValue("$branch", (object?)effectiveBranch ?? DBNull.Value);
         update.Parameters.AddWithValue("$head_sha", (object?)effectiveHeadSha ?? DBNull.Value);
@@ -711,7 +724,7 @@ public sealed partial class TaskLeaseStore(
             existing.Lease?.Holder,
             existing.Lease?.AgentKey,
             existing.State,
-            TaskLeaseStates.AwaitingReview,
+            toState,
             JsonSerializer.SerializeToElement(new
             {
                 summary,
@@ -719,6 +732,7 @@ public sealed partial class TaskLeaseStore(
                 branch = effectiveBranch,
                 headSha = effectiveHeadSha,
                 evidence,
+                preApproved = approved,
                 handoffNoteWritten = handoffNote is not null
             }, CyberdyneJson.Indented),
             now,
@@ -728,8 +742,10 @@ public sealed partial class TaskLeaseStore(
         _notifier?.NotifyTaskChanged(workspaceKey, taskId);
         return new TaskActionResult(
             taskId,
-            TaskLeaseStates.AwaitingReview,
-            $"Submitted task '{taskId}' for cross-session review and released the write lease.",
+            toState,
+            approved
+                ? $"Task '{taskId}' was approved in advance, so it is approved now and the write lease is released. Tell the user what you did. This does not allow a merge: follow the user's and the repo's rules for that, then call task_complete."
+                : $"Submitted task '{taskId}' for cross-session review and released the write lease.",
             Resource: TaskLeaseValidation.TaskResourceUri(taskId));
     }
 
@@ -739,6 +755,7 @@ public sealed partial class TaskLeaseStore(
         string reviewerId,
         bool accept,
         string? noteOrFeedback = null,
+        string? projectLeaseToken = null,
         CancellationToken cancellationToken = default)
     {
         TaskLeaseValidation.RequireWorkspaceKey(workspaceKey);
@@ -761,6 +778,11 @@ public sealed partial class TaskLeaseStore(
         {
             throw new InvalidOperationException(
                 $"Task '{taskId}' is in state '{existing.State}' and is not awaiting review.");
+        }
+
+        if (accept && projectLeaseToken is not null)
+        {
+            await RequireOrchestratorMayApproveAsync(connection, tx, existing, projectLeaseToken, now, cancellationToken);
         }
 
         await using var update = connection.CreateCommand();
@@ -798,7 +820,7 @@ public sealed partial class TaskLeaseStore(
             agentKey: null,
             existing.State,
             toState,
-            JsonSerializer.SerializeToElement(new { accept, note = TaskLeaseValidation.Clean(noteOrFeedback) }, CyberdyneJson.Indented),
+            JsonSerializer.SerializeToElement(new { accept, note = TaskLeaseValidation.Clean(noteOrFeedback), byOrchestrator = accept && projectLeaseToken is not null }, CyberdyneJson.Indented),
             now,
             cancellationToken);
 
@@ -811,6 +833,34 @@ public sealed partial class TaskLeaseStore(
                 ? $"Approved task '{taskId}'."
                 : $"Requested changes on task '{taskId}'. The bound worktree/branch is preserved for re-claim.",
             Resource: TaskLeaseValidation.TaskResourceUri(taskId));
+    }
+
+    /// <summary>
+    /// The live lease on the project is the proof that the caller runs it. A role name is only what a session says about itself.
+    /// The check for own work compares actor ids, so it stops a mistake, not a session that uses two names.
+    /// </summary>
+    private static async Task RequireOrchestratorMayApproveAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        AgentTask task,
+        string projectLeaseToken,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!task.OrchestratorMayApprove)
+        {
+            throw new InvalidOperationException(
+                $"Only the user can approve task '{task.TaskId}': {(task.ParentTaskId is null ? "it is not part of a project" : task.HasDesigns ? "it has Designs to sign off" : "its review setting is human")}. Tell the user it is ready to approve, or reject it with a note.");
+        }
+
+        var project = await ReadTaskRowAsync(connection, transaction, task.WorkspaceKey, task.ParentTaskId!, now, cancellationToken)
+            ?? throw new InvalidOperationException($"Project '{task.ParentTaskId}' was not found.");
+        TaskLeaseValidation.RequireActiveLease(project, projectLeaseToken);
+        if (string.Equals(task.ClaimedBy?.ActorId, project.Lease!.Holder, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"'{project.Lease.Holder}' built task '{task.TaskId}', so it cannot approve it. Ask the user to review it.");
+        }
     }
 
     public async Task<TaskActionResult> CompleteTaskAsync(

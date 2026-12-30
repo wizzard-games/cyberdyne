@@ -65,7 +65,8 @@ Then ask, for example: `Subscribe to task.created from cyberdyne`. The event typ
 
 - **Route a Task to a harness.** Pass `allowedHarnesses` to `task_create`, such as `["codex"]`. `task_claim` refuses every other harness. The names are `claude-code`, `claude-ai` (Claude Desktop chat), `codex` and `antigravity`. Without the list, any harness can claim the Task.
 - **Suggest a model.** `suggestedModel` is advice for the session that claims the Task. A harness does not send its model, so Cyberdyne cannot check it.
-- **Only you approve.** `task_review` lets an agent ask for changes, but it refuses an approval. Approve in the web UI or the task widget. The rules in `rules.json` apply to both.
+- **You sign off the ends, agents approve the middle.** You approve a Task that stands alone, a project as a whole, and every Design. The orchestrator approves the work inside its project with `task_review`, and proves that it runs the project with its live lease token. When no session runs the project, that work shows in your Inbox. Approval never merges anything.
+- **Pull a Task back to you** with `reviewSetting: human`, or with a `task.review.accept` rule that refuses the `mcp` channel. An orchestrator can't approve work it claimed under the same `actorId`, but Cyberdyne can't tell when one session uses two names.
 - **Lease tokens stay private.** Only `task_claim` and `task_lease_renew` return a token, to the session that holds the lease.
 
 The harness name comes from the MCP client, so these checks stop mistakes, not an agent that sets out to get past them.
@@ -83,7 +84,7 @@ A project is a Task that has child Tasks. Create one Task for the goal. Then say
 
 A role is a skill. A Task names it in `requiredAgentKey`, and a project's `childRole` is the default for its Tasks. `project-loop`, `coder` and `reviewer` are built in. To change one, write a skill with the same name in the workspace kb or the Global kb. Cyberdyne uses the workspace version first, then the Global one, then its own. For a variant, use a new name, such as `reviewer-security`.
 
-Role text never grants permission. A Task stores a `reviewSetting` (`none`, `agent` or `human`), and an agent cannot relax it. Today only you can approve, whatever the setting is.
+Role text never grants permission. A Task stores a `reviewSetting` (`none`, `agent` or `human`), and an agent cannot relax the default: `human`, or `agent` inside a project. `none` approves the work on submit.
 
 ### Wake an Antigravity conversation
 

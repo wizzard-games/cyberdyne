@@ -53,8 +53,9 @@ public sealed class TaskWorkflowTools
         [Description("Optional. The model that suits the Task. Advice for the session that claims it, not checked.")] string? suggestedModel = null,
         [Description("Optional. The project that the Task belongs to. A project is a Task that has child Tasks.")] string? parentTaskId = null,
         [Description("Optional. Existing Tasks that must be completed before this one can be claimed.")] string[]? dependsOn = null,
-        [Description("Optional. Who reviews the Task: none, agent or human. Defaults to the project's setting, or human. Only the user can relax it, in the web UI. Today only the user approves, whatever the setting.")] string? reviewSetting = null,
+        [Description("Optional. Who reviews the Task: none, agent or human. The default is human, or agent inside a project: the orchestrator of the project then approves the work. With none, task_submit_review approves it. Designs always wait for the user. Pass human when the user wants to see the result. Only the user can relax the default, in the web UI.")] string? reviewSetting = null,
         [Description("Optional, for a project. The role of each child Task that names none.")] string? childRole = null,
+        [Description("Who asked for the Task. Pass agent when you raise it yourself, such as work that you found outside your brief. It is a label for the user. The default, user, means that the user asked for it in this conversation or project.")] string origin = TaskOrigins.User,
         McpServer? server = null)
     {
         var task = await tasks.CreateTaskAsync(
@@ -73,6 +74,7 @@ public sealed class TaskWorkflowTools
             reviewSetting,
             childRole,
             requestedByUser: false,
+            string.IsNullOrWhiteSpace(origin) ? TaskOrigins.User : origin,
             cancellationToken);
         return JsonSerializer.Serialize(task, CyberdyneJson.Indented);
     }
@@ -209,7 +211,7 @@ public sealed class TaskWorkflowTools
     }
 
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Submits an in-progress task for cross-session review with a summary, HEAD SHA, diff summary, test evidence, and artifact references; releases the active write lease while keeping the worktree bound.")]
+    [Description("Submits an in-progress task for cross-session review with a summary, HEAD SHA, diff summary, test evidence, and artifact references; releases the active write lease while keeping the worktree bound. A Task whose reviewSetting is none is approved at once, unless it has Designs or a rule holds it for the user: read the state in the answer.")]
     public static async Task<string> task_submit_review(
         string taskId,
         string leaseToken,
@@ -228,6 +230,7 @@ public sealed class TaskWorkflowTools
     {
         var workspaceKey = workspaceContext.GetWorkspaceKey();
         var existingTask = await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken);
+        var holdForUser = false;
         if (existingTask is not null)
         {
             var baseCtx = RuleTaskContext.FromTask(existingTask);
@@ -251,6 +254,29 @@ public sealed class TaskWorkflowTools
                 existingTask,
                 overrideCtx,
                 cancellationToken);
+
+            if (existingTask.IsPreApproved)
+            {
+                // The approval rules still apply. A rule that refuses leaves the decision to the user.
+                try
+                {
+                    await TaskGateEvaluator.EnforceAsync(
+                        workspaceContext.GetService<CyberdyneRulesEngine>(),
+                        workspaceContext.GetService<WorkspaceStore>(),
+                        workspaceContext.GetService<GitRepoInspector>(),
+                        workspaceContext.GetService<KnowledgePathRuleService>(),
+                        workspaceKey,
+                        RulesWorkflows.TaskReviewAccept,
+                        new RuleCallerContext("mcp", existingTask.Lease?.Holder, workspaceContext.GetHarness(server)),
+                        existingTask,
+                        overrideCtx with { State = TaskLeaseStates.AwaitingReview },
+                        cancellationToken);
+                }
+                catch (InvalidOperationException)
+                {
+                    holdForUser = true;
+                }
+            }
         }
 
         var result = await tasks.SubmitForReviewAsync(
@@ -265,12 +291,13 @@ public sealed class TaskWorkflowTools
             worktreePath,
             branch,
             handoffNote,
+            holdForUser,
             cancellationToken);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }
 
     [McpServerTool(ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Reviewer action: asks for changes on a task awaiting review, with decision 'reject' and a note. The task moves to 'changes_requested' and keeps its bound worktree/branch. Only the user can approve, from the workspace UI or the task widget, so 'accept' is refused: when the work is good, tell the user it is ready to approve.")]
+    [Description("Reviewer action on a task awaiting review. 'reject' with a note asks for changes: the task moves to 'changes_requested' and keeps its bound worktree/branch. 'accept' is only for the orchestrator of the task's project, which proves itself with projectLeaseToken. The user approves all else: a task outside a project, the project itself, Designs, a task whose reviewSetting is human, and work that the orchestrator built itself. For those, tell the user that it is ready to approve.")]
     public static async Task<string> task_review(
         string taskId,
         string reviewerId,
@@ -278,27 +305,47 @@ public sealed class TaskWorkflowTools
         TaskLeaseStore tasks,
         McpWorkspaceContext workspaceContext,
         CancellationToken cancellationToken,
-        string? note = null)
+        string? note = null,
+        [Description("The leaseToken of your live lease on the project that the task belongs to. Needed for 'accept'.")] string? projectLeaseToken = null,
+        McpServer? server = null)
     {
-        switch ((decision ?? string.Empty).Trim().ToLowerInvariant())
+        var accept = (decision ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            case "reject" or "changes_requested":
-                break;
-            case "accept" or "approve":
+            "reject" or "changes_requested" => false,
+            "accept" or "approve" => true,
+            _ => throw new ArgumentException("Review decision must be 'reject' or 'accept'.")
+        };
+
+        var workspaceKey = workspaceContext.GetWorkspaceKey();
+        if (accept)
+        {
+            if (string.IsNullOrWhiteSpace(projectLeaseToken))
+            {
                 throw new InvalidOperationException(
-                    $"Only the user can approve task '{taskId}', from the workspace UI or the task widget. Tell the user it is ready to approve, or reject it with a note.");
-            default:
-                throw new ArgumentException("Review decision must be 'reject'. Only the user can approve.");
+                    $"Only the user can approve task '{taskId}', or the orchestrator of its project with projectLeaseToken. Tell the user it is ready to approve, or reject it with a note.");
+            }
+
+            await TaskGateEvaluator.EnforceAsync(
+                workspaceContext.GetService<CyberdyneRulesEngine>(),
+                workspaceContext.GetService<WorkspaceStore>(),
+                workspaceContext.GetService<GitRepoInspector>(),
+                workspaceContext.GetService<KnowledgePathRuleService>(),
+                workspaceKey,
+                RulesWorkflows.TaskReviewAccept,
+                new RuleCallerContext("mcp", reviewerId, workspaceContext.GetHarness(server)),
+                await tasks.GetTaskAsync(workspaceKey, taskId, cancellationToken),
+                cancellationToken: cancellationToken);
         }
 
         var result = await TaskActionDispatcher.ReviewAsync(
             tasks,
-            workspaceContext.GetWorkspaceKey(),
+            workspaceKey,
             taskId,
             reviewerId,
-            accept: false,
+            accept,
             note,
-            cancellationToken);
+            cancellationToken,
+            accept ? projectLeaseToken!.Trim() : null);
         return JsonSerializer.Serialize(result, CyberdyneJson.Indented);
     }
 

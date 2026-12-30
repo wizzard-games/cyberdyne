@@ -293,6 +293,7 @@ public sealed class ProjectTools
         TaskLeaseStates.InProgress when task.HasActiveLease =>
             $"is in progress by '{task.Lease!.Holder}'{(task.NeedsInput ? ", which waits for an answer from the user" : "")}.",
         TaskLeaseStates.InProgress => "has a lease that ran out.",
+        TaskLeaseStates.AwaitingReview when task.OrchestratorMayApprove => "waits for the orchestrator's review.",
         TaskLeaseStates.AwaitingReview => "waits for the user's review.",
         TaskLeaseStates.Approved => "is approved. Merge it, then call task_complete.",
         _ => $"is '{task.State}'."

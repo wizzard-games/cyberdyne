@@ -16,7 +16,8 @@ internal static class TaskActionDispatcher
         string reviewerId,
         bool accept,
         string? note,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? projectLeaseToken = null)
     {
         if (!accept && string.IsNullOrWhiteSpace(note))
         {
@@ -29,6 +30,7 @@ internal static class TaskActionDispatcher
             reviewerId,
             accept,
             note,
+            projectLeaseToken,
             cancellationToken);
     }
 

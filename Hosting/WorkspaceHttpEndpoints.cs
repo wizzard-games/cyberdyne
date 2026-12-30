@@ -164,6 +164,7 @@ public static class WorkspaceHttpEndpoints
             actorId: "ui",
             reviewSetting: form["reviewSetting"].ToString(),
             requestedByUser: true,
+            origin: TaskOrigins.User,
             cancellationToken: cancellationToken);
         return TypedResults.Redirect(TasksTabUrl(workspaceKey, created.TaskId));
     }

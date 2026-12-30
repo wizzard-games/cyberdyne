@@ -20,6 +20,7 @@ public static class WorkspaceInbox
         ArgumentNullException.ThrowIfNull(tasks);
 
         var items = new List<WorkspaceInboxItem>();
+        var running = tasks.Where(t => t.HasActiveLease).Select(t => t.TaskId).ToHashSet(StringComparer.Ordinal);
         foreach (var task in tasks)
         {
             foreach (var req in task.Requests.Where(r => r.IsOpen))
@@ -41,7 +42,9 @@ public static class WorkspaceInbox
                     task, null, task.Lease?.AgentKey, task.Lease?.ExpiresAt ?? task.UpdatedAt));
             }
 
-            if (task.State == TaskLeaseStates.AwaitingReview)
+            // The orchestrator reviews the work of its project. When no session runs the project, the review goes up to the user.
+            if (task.State == TaskLeaseStates.AwaitingReview
+                && !(task.OrchestratorMayApprove && running.Contains(task.ParentTaskId!)))
             {
                 var isDesign = TaskSignOffRules.HasDesigns(task);
                 items.Add(new WorkspaceInboxItem(
@@ -82,7 +85,7 @@ public static class TaskSignOffRules
     public static bool HasDesigns(AgentTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return task.Attachments.Any(a => a.Role == TaskAttachmentRoles.Design);
+        return task.HasDesigns;
     }
 
     public static bool IsSignOffMode(AgentTask? task) =>
