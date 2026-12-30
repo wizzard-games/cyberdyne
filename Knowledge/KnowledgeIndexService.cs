@@ -1,5 +1,6 @@
 using Cyberdyne.Rules;
 using Cyberdyne.Storage;
+using Cyberdyne.Workspaces;
 
 namespace Cyberdyne.Knowledge;
 
@@ -278,7 +279,10 @@ public sealed class KnowledgeIndexService
         try
         {
             var sourceResult = _parser.ParseRootsWithDiagnostics(roots, strict);
-            var diagnostics = sourceResult.Diagnostics.Concat(missingDiagnostics).ToArray();
+            var diagnostics = sourceResult.Diagnostics
+                .Concat(missingDiagnostics)
+                .Concat(CheckCombinedInstructions(workspace))
+                .ToArray();
             var parseFatalCount = diagnostics.Count(diagnostic => IsSeverity(diagnostic, "fatal"));
             IReadOnlyList<KnowledgeDocument> resolved = parseFatalCount > 0
                 ? sourceResult.Documents
@@ -302,6 +306,33 @@ public sealed class KnowledgeIndexService
         catch (KnowledgeIndexException exception)
         {
             return DocumentLoad.Invalid(sourceRoot, indexPath, exception.Message);
+        }
+    }
+
+    /// <summary>Each file can fit on its own while the workspace and Global rules together are cut.</summary>
+    private IEnumerable<KnowledgeDiagnostic> CheckCombinedInstructions(WorkspaceRecord workspace)
+    {
+        var globalInstructions = WorkspaceOnboardingProfile.ReadGlobalInstructions(_globalKbRoot, workspace);
+        if (globalInstructions is null)
+        {
+            yield break;
+        }
+
+        var instructions = WorkspaceOnboardingProfile.ReadInstructionsFile(WorkspaceOnboardingProfile.ProfilePath(workspace));
+        var length = WorkspaceOnboardingProfile.ComposeServerInstructions(instructions, globalInstructions).Length;
+        if (length > WorkspaceOnboardingProfile.ServerInstructionsLimit)
+        {
+            yield return new KnowledgeDiagnostic(
+                "COMBINED_INSTRUCTIONS_TOO_LONG",
+                "warning",
+                $"The workspace and Global rules together are {length} characters with the built-in text. Claude Code cuts them after {WorkspaceOnboardingProfile.ServerInstructionsLimit}, so agents do not see the last Global rules.",
+                WorkspaceKnowledgeRoots.GlobalRootKey,
+                WorkspaceOnboardingProfile.GlobalRelativePath,
+                null,
+                null,
+                null,
+                "frontmatter",
+                "Shorten the 'instructions' field in the Global kb or the workspace.");
         }
     }
 

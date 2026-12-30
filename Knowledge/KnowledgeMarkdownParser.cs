@@ -822,7 +822,7 @@ public sealed partial class KnowledgeMarkdownParser
         }
 
         if (string.Equals(kind, "workspace_index", StringComparison.OrdinalIgnoreCase)
-            && WorkspaceOnboardingProfile.ComposeServerInstructions(frontMatter.GetScalar("instructions")).Length is var length
+            && WorkspaceOnboardingProfile.ComposeServerInstructions(WorkspaceOnboardingProfile.ReadInstructions(frontMatter)).Length is var length
             && length > WorkspaceOnboardingProfile.ServerInstructionsLimit)
         {
             diagnostics.Add(Diagnostic(

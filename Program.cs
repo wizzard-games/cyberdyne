@@ -153,7 +153,10 @@ static async Task RunWebAsync(
                 var workspace = await context.RequestServices.GetRequiredService<WorkspaceStore>()
                     .GetWorkspaceAsync(context.Request.RouteValues["workspaceKey"]?.ToString() ?? "", cancellationToken);
                 var profile = await WorkspaceOnboardingProfile.ReadAsync(workspace, cancellationToken);
-                serverOptions.ServerInstructions = profile.ServerInstructions;
+                var globalInstructions = WorkspaceOnboardingProfile.ReadGlobalInstructions(
+                    context.RequestServices.GetRequiredService<CyberdyneStorageOptions>().GlobalKbRoot, workspace);
+                serverOptions.ServerInstructions =
+                    WorkspaceOnboardingProfile.ComposeServerInstructions(profile.Instructions, globalInstructions);
             };
         })
         .WithMcpApps()

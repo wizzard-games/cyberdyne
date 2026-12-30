@@ -65,6 +65,59 @@ public sealed class ServerInstructionsTests : IClassFixture<CyberdyneWebApplicat
     }
 
     [Fact]
+    public async Task GlobalInstructions_FollowTheWorkspaceRulesUntilSwitchedOff()
+    {
+        using var ruled = TestDataRoot.Create();
+        using var plain = TestDataRoot.Create();
+        await File.WriteAllTextAsync(await CreateWorkspaceAsync(ruled, "global-ruled"), "---\ninstructions: Workspace rule.\n---\n");
+        await CreateWorkspaceAsync(plain, "global-plain");
+        var globalRoot = _factory.Services.GetRequiredService<CyberdyneStorageOptions>().GlobalKbRoot;
+        var globalIndex = Path.Combine(globalRoot, WorkspaceOnboardingProfile.GlobalRelativePath);
+        Directory.CreateDirectory(globalRoot);
+        try
+        {
+            await File.WriteAllTextAsync(globalIndex, "---\ntype: workspace_index\ninstructions: Global rule.\n---\n");
+            await using (var ruledClient = await ConnectAsync("global-ruled", "2026-07-28"))
+            await using (var plainClient = await ConnectAsync("global-plain", "2026-07-28"))
+            {
+                Assert.Equal(WorkspaceOnboardingProfile.ComposeServerInstructions("Workspace rule.", "Global rule."), ruledClient.ServerInstructions);
+                Assert.True(ruledClient.ServerInstructions!.IndexOf("Workspace rule.", StringComparison.Ordinal)
+                    < ruledClient.ServerInstructions.IndexOf("Global rule.", StringComparison.Ordinal));
+                Assert.EndsWith("Global rule.", plainClient.ServerInstructions, StringComparison.Ordinal);
+            }
+
+            await File.WriteAllTextAsync(globalIndex, "---\ntype: workspace_index\ninstructions_enabled: false\ninstructions: Global rule.\n---\n");
+            await using var offClient = await ConnectAsync("global-plain", "2026-07-28");
+            Assert.Equal(WorkspaceOnboardingProfile.Default.ServerInstructions, offClient.ServerInstructions);
+        }
+        finally
+        {
+            Directory.Delete(globalRoot, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(2500, true)]
+    [InlineData(100, false)]
+    public async Task Validation_WarnsWhenWorkspaceAndGlobalRulesTogetherAreCut(int length, bool warns)
+    {
+        using var temp = TestDataRoot.Create();
+        var storage = new CyberdyneStorageOptions(temp.Root);
+        var repo = Path.Combine(temp.Root, "repo");
+        Directory.CreateDirectory(repo);
+        Directory.CreateDirectory(storage.GlobalKbRoot);
+        var workspace = await temp.CreateStore().CreateWorkspaceAsync("Repo", "combined-rules", repo);
+        var markdown = $"---\ntype: workspace_index\ntitle: Index\ninstructions: {new string('x', length)}\n---\nBody.\n";
+        await File.WriteAllTextAsync((await WorkspaceOnboardingProfile.EnsureAsync(workspace))!, markdown);
+        await File.WriteAllTextAsync(Path.Combine(storage.GlobalKbRoot, WorkspaceOnboardingProfile.GlobalRelativePath), markdown);
+
+        var codes = new KnowledgeIndexService(storage).ValidateWorkspace(workspace).Diagnostics.Select(diagnostic => diagnostic.Code).ToArray();
+
+        Assert.Equal(warns, codes.Contains("COMBINED_INSTRUCTIONS_TOO_LONG"));
+        Assert.DoesNotContain("SERVER_INSTRUCTIONS_TOO_LONG", codes);
+    }
+
+    [Fact]
     public async Task ReadAsync_FallsBackWhenTheProfileIsLocked()
     {
         using var temp = TestDataRoot.Create();

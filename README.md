@@ -46,6 +46,8 @@ instructions: |
 
 - Write the field as text with `|`, not as a YAML list. A list is ignored.
 - Keep it short. Claude Code cuts server instructions after 4,096 characters, and Knowledge validation warns before that text is lost.
+- To send rules to every workspace, put the same field in `index.md` at the root of the Global kb (`<data root>/global/index.md`). Cyberdyne adds them after the workspace's rules, and the two share the 4,096 characters. If they conflict, agents are told to follow the workspace rule.
+- To switch the rules off and keep the text, add `instructions_enabled: false` beside the field.
 - A change reaches new sessions. Instructions are guidance: use `rules.json` for a gate that must hold.
 
 ### Wake a Claude Code session with MCP Events

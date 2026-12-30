@@ -12,6 +12,9 @@ public sealed record WorkspaceOnboardingProfile(
 {
     public const string RelativePath = ".cyberdyne/index.md";
 
+    /// <summary>The Global kb's own index, relative to the Global kb root.</summary>
+    public const string GlobalRelativePath = "index.md";
+
     /// <summary>Claude Code cuts server instructions past this many characters (v2.1.296 and later; 2,048 before).</summary>
     public const int ServerInstructionsLimit = 4096;
 
@@ -35,6 +38,9 @@ public sealed record WorkspaceOnboardingProfile(
     private const string BaseServerInstructions =
         $"{DefaultIntro} Start with the compact index, then progressively disclose only relevant resources.";
 
+    private const string GlobalInstructionsHeading =
+        "The user's global rules, for every workspace. If one conflicts with a workspace rule, follow the workspace rule:";
+
     /// <summary>The workspace's own rules, from the <c>instructions:</c> frontmatter field.</summary>
     public string? Instructions { get; init; }
 
@@ -44,8 +50,15 @@ public sealed record WorkspaceOnboardingProfile(
     /// </summary>
     public string ServerInstructions => ComposeServerInstructions(Instructions);
 
-    public static string ComposeServerInstructions(string? instructions) =>
-        Clean(instructions) is { } rules ? $"{BaseServerInstructions}\n\n{rules}" : BaseServerInstructions;
+    /// <summary>
+    /// Joins the bootstrap text, the workspace's rules and the Global kb's rules. The Global rules come last, so a
+    /// client that cuts long text drops them before the workspace's own.
+    /// </summary>
+    public static string ComposeServerInstructions(string? instructions, string? globalInstructions = null)
+    {
+        var text = Clean(instructions) is { } rules ? $"{BaseServerInstructions}\n\n{rules}" : BaseServerInstructions;
+        return Clean(globalInstructions) is { } globalRules ? $"{text}\n\n{GlobalInstructionsHeading}\n{globalRules}" : text;
+    }
 
     public string ToAgentContext()
     {
@@ -88,6 +101,40 @@ public sealed record WorkspaceOnboardingProfile(
         }
     }
 
+    /// <summary>
+    /// The rules that the Global kb adds to every workspace, or null when it has none, they are switched off, or the
+    /// workspace's own profile is that same file.
+    /// </summary>
+    public static string? ReadGlobalInstructions(string globalKbRoot, WorkspaceRecord? workspace)
+    {
+        var path = Path.GetFullPath(Path.Combine(globalKbRoot, GlobalRelativePath));
+        return string.Equals(path, ProfilePath(workspace), StringComparison.OrdinalIgnoreCase) ? null : ReadInstructionsFile(path);
+    }
+
+    /// <summary>The rules in the file, or null when it is missing or locked. Synchronous, so index builds can call it from the UI.</summary>
+    public static string? ReadInstructionsFile(string? path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Parse(File.ReadAllText(path)).Instructions;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The <c>instructions:</c> field, or null when <c>instructions_enabled: false</c> switches it off.</summary>
+    public static string? ReadInstructions(FrontMatter frontMatter) =>
+        string.Equals(Clean(frontMatter.GetScalar("instructions_enabled")), "false", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : Clean(frontMatter.GetScalar("instructions"));
+
     public static WorkspaceOnboardingProfile Parse(string text)
     {
         try
@@ -105,7 +152,7 @@ public sealed record WorkspaceOnboardingProfile(
                 resources.Length == 0 ? DefaultResources : resources,
                 body.Trim())
             {
-                Instructions = Clean(frontMatter.GetScalar("instructions"))
+                Instructions = ReadInstructions(frontMatter)
             };
         }
         catch
